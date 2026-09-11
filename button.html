@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Claim Your Prize!</title>
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            background: linear-gradient(135deg, #74b9ff, #a29bfe);
+            height: 100vh;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        h1 {
+            color: white;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+            font-size: 2.5rem;
+            margin-bottom: 20px;
+        }
+
+        #run-button {
+            position: absolute;
+            padding: 15px 30px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: white;
+            background-color: #ff7675;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            transition: all 0.1s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <h1> click et je te paye rien pendant un an </h1>
+    <button id="run-button">CLAIM NOW</button>
+
+    <script>
+        const button = document.getElementById('run-button');
+
+        // Set initial position centered horizontally
+        button.style.left = '50%';
+        button.style.top = '60%';
+        button.style.transform = 'translate(-50%, -50%)';
+
+        function moveButton(e) {
+            // Remove the initial centering transform so absolute positioning works perfectly
+            button.style.transform = 'none';
+
+            // Get total window dimensions
+            const maxX = window.innerWidth - button.offsetWidth;
+            const maxY = window.innerHeight - button.offsetHeight;
+
+            // Generate a random spot on the screen
+            const randomX = Math.floor(Math.random() * maxX);
+            const randomY = Math.floor(Math.random() * maxY);
+
+            // Move the button instantly
+            button.style.left = randomX + 'px';
+            button.style.top = randomY + 'px';
+        }
+
+        // Trigger the jump whenever the mouse moves over it
+        button.addEventListener('mouseover', moveButton);
+        
+        // Extra protection in case they manage to click down quickly
+        button.addEventListener('mousedown', moveButton);
+    </script>
+
+</body>
+</html>
