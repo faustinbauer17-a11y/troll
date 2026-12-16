@@ -46,7 +46,7 @@ jobs:
         run: |
           $cores = [Environment]::ProcessorCount
           function Procs { @(Get-Process "SORKA NODE", "msedgewebview2" -ErrorAction SilentlyContinue) }
-          function Measure($label, $exe, $argList) {
+          function Bench($label, $exe, $argList) {
             Procs | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 3
             $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -70,8 +70,8 @@ jobs:
           $v1 = "$env:LOCALAPPDATA\Programs\SORKA NODE\SORKA NODE.exe"
           $v2 = "$env:LOCALAPPDATA\SORKA NODE\SORKA NODE.exe"
           foreach ($round in 1..2) {
-            Measure "v1 Electron window" $v1 $null
-            Measure "v2 Rust window" $v2 $null
-            Measure "v1 Electron tray" $v1 "--hidden"
-            Measure "v2 Rust tray" $v2 "--hidden"
+            Bench "v1 Electron window" $v1 $null
+            Bench "v2 Rust window" $v2 $null
+            Bench "v1 Electron tray" $v1 "--hidden"
+            Bench "v2 Rust tray" $v2 "--hidden"
           }
