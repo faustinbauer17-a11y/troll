@@ -1,0 +1,59 @@
+name: Build SORKA NODE for Windows
+
+on:
+  push:
+    branches: [claude/upbeat-brown-lhtfzj, main]
+    paths: ['sorka/**', '.github/workflows/build-windows-app.yml']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: sorka
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: sorka/package-lock.json
+
+      - run: npm ci
+
+      - name: Build installer and portable exe
+        run: npx electron-builder --win nsis portable --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Smoke test (app starts and serves the dashboard)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\win-unpacked\SORKA NODE.exe" -PassThru
+          $ok = $false
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 2
+            foreach ($port in 8080..8085) {
+              try {
+                $r = Invoke-WebRequest "http://127.0.0.1:$port/api/snapshot" -UseBasicParsing -TimeoutSec 3
+                if ($r.StatusCode -eq 200 -and $r.Content -match '"version"') { $ok = $true; Write-Host "Dashboard up on port $port"; break }
+              } catch {}
+            }
+            if ($ok) { break }
+          }
+          Stop-Process -Name "SORKA NODE" -Force -ErrorAction SilentlyContinue
+          if (-not $ok) { throw "SORKA NODE did not start" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SORKA-NODE-Setup-Windows
+          path: sorka/dist/SORKA-NODE-Setup-*.exe
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SORKA-NODE-Portable-Windows
+          path: sorka/dist/SORKA-NODE-*-portable.exe
+          compression-level: 0

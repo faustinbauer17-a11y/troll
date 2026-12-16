@@ -2,7 +2,7 @@
   "name": "sorka-node",
   "productName": "SORKA NODE",
   "version": "1.0.0",
-  "description": "SORKA NODE — your personal infrastructure dashboard",
+  "description": "SORKA NODE \u2014 your personal infrastructure dashboard",
   "author": "SORKA",
   "main": "electron/main.js",
   "scripts": {
@@ -36,6 +36,12 @@
           "arch": [
             "x64"
           ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "electron/icon.png"
@@ -47,7 +53,12 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "SORKA NODE",
-      "runAfterFinish": true
+      "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "SORKA-NODE-${version}-portable.${ext}"
     }
   },
   "devDependencies": {
