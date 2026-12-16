@@ -10,6 +10,8 @@ const path = require('path');
 const dns = require('dns');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const { SearchIndex } = require('./lib/search');
+const { SyncService, SyncError } = require('./lib/sync');
 
 const VERSION = '1.0.0';
 const PORT = Number(process.env.PORT) || 8080;
@@ -18,6 +20,17 @@ const OLLAMA = (process.env.OLLAMA_HOST || 'http://127.0.0.1:11434').replace(/\/
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const STATE_FILE = process.env.SORKA_STATE || path.join(__dirname, 'sorka-state.json');
 const IS_LINUX = process.platform === 'linux';
+const SYNC_DIR = path.resolve(process.env.SORKA_SYNC_DIR || path.join(os.homedir(), 'SORKA'));
+const BACKUP_DIR = process.env.SORKA_BACKUP_DIR || (fs.existsSync('/mnt/backup') ? '/mnt/backup' : null);
+const MAX_UPLOAD = Number(process.env.SORKA_MAX_UPLOAD_MB || 10240) * 1024 * 1024;
+
+// "Label:/path,Label2:/other" -> [{ label, path }]
+function parseDirs(spec) {
+  return spec.split(',').map((pair) => {
+    const i = pair.indexOf(':');
+    return i > 0 ? { label: pair.slice(0, i).trim(), path: path.resolve(pair.slice(i + 1).trim()) } : { label: path.basename(pair.trim()), path: path.resolve(pair.trim()) };
+  }).filter((d) => d.path && fs.existsSync(d.path));
+}
 
 // ---------------------------------------------------------------- state ----
 
@@ -338,6 +351,8 @@ function snapshot() {
     network: networkInfo(),
     devices,
     ai: aiStatus,
+    search: search.status(),
+    sync: sync.status(),
     history,
     latest,
     capabilities: { netRates: !!prevNet, diskRates: !!prevDisk, devices: IS_LINUX },
@@ -412,6 +427,7 @@ const routes = {
     if (!svc) return send(res, 404, { error: 'Unknown service' });
     if (svc.locked) return send(res, 400, { error: `${svc.name} cannot be stopped.` });
     svc.enabled = !!enabled;
+    applyServices();
     logActivity(`${svc.name} ${svc.enabled ? 'started' : 'stopped'}`, 'service');
     broadcast('state', { services: state.services, activity: state.activity.slice(0, 20) });
     send(res, 200, { services: state.services });
@@ -491,22 +507,143 @@ const routes = {
     if (!out.ok && /not installed/.test(out.output)) out = await runTool('tracepath', ['-m', '15', host], 60000);
     send(res, 200, out);
   },
+
+  // ------------------------------------------------------------- search --
+  'GET /api/search': (req, res, url) => {
+    if (!search.enabled) return send(res, 503, { error: 'SORKA Search is stopped. Start it in Services.' });
+    const q = (url.searchParams.get('q') || '').slice(0, 200);
+    const type = url.searchParams.get('type') || undefined;
+    send(res, 200, { ...search.search(q, { type, limit: 50 }), status: search.status() });
+  },
+
+  'GET /api/search/file': (req, res, url) => {
+    if (!search.enabled) return send(res, 503, { error: 'SORKA Search is stopped.' });
+    const root = search.roots.find((r) => r.label === url.searchParams.get('root'));
+    const abs = root && path.resolve(root.path, url.searchParams.get('path') || '');
+    // only files that are actually in the index can be opened
+    if (!abs || !abs.startsWith(root.path + path.sep) || !search.byPath.has(abs)) return send(res, 404, { error: 'Not found' });
+    sendFile(res, abs, url.searchParams.get('inline') === '1');
+  },
+
+  'POST /api/search/reindex': (req, res) => {
+    if (!search.enabled) return send(res, 503, { error: 'SORKA Search is stopped.' });
+    search.rebuild();
+    send(res, 202, search.status());
+  },
+
+  // --------------------------------------------------------------- sync --
+  'GET /api/sync/list': async (req, res, url) => send(res, 200, await sync.list(url.searchParams.get('path') || '')),
+
+  'GET /api/sync/file': async (req, res, url) => {
+    const f = await sync.openFile(url.searchParams.get('path'));
+    sendFile(res, f.abs, url.searchParams.get('inline') === '1');
+  },
+
+  'PUT /api/sync/file': async (req, res, url) => {
+    const out = await sync.upload(req, url.searchParams.get('dir') || '', url.searchParams.get('name'), {
+      overwrite: url.searchParams.get('overwrite') === '1',
+    });
+    send(res, 201, out);
+  },
+
+  'POST /api/sync/mkdir': async (req, res) => {
+    const { dir, name } = await readJson(req);
+    send(res, 201, await sync.mkdir(dir || '', name));
+  },
+
+  'POST /api/sync/rename': async (req, res) => {
+    const { path: rel, name } = await readJson(req);
+    send(res, 200, await sync.rename(rel, name));
+  },
+
+  'POST /api/sync/delete': async (req, res) => {
+    const { path: rel } = await readJson(req);
+    send(res, 200, await sync.remove(rel));
+  },
+
+  'GET /api/sync/trash': async (req, res) => send(res, 200, { items: await sync.trashList() }),
+
+  'POST /api/sync/restore': async (req, res) => {
+    const { id } = await readJson(req);
+    send(res, 200, await sync.restore(String(id || '')));
+  },
+
+  'POST /api/sync/trash/empty': async (req, res) => { await sync.emptyTrash(); send(res, 200, { ok: true }); },
+
+  'POST /api/sync/mirror': async (req, res) => {
+    sync.assertOn();
+    if (!sync.backupDir) return send(res, 400, { error: 'No backup disk configured. Set SORKA_BACKUP_DIR.' });
+    send(res, 200, await sync.runMirror());
+  },
 };
 
+// Files are served as downloads; only media/PDF/plain text may open inline, and
+// everything is sandboxed so a synced HTML/SVG file can never run script here.
+const INLINE_TYPES = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.pdf': 'application/pdf', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.flac': 'audio/flac',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
+  '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8', '.csv': 'text/plain; charset=utf-8',
+};
+function sendFile(res, abs, inline) {
+  fs.stat(abs, (err, st) => {
+    if (err || !st.isFile()) return send(res, 404, { error: 'Not found' });
+    const name = path.basename(abs);
+    const type = INLINE_TYPES[path.extname(name).toLowerCase()];
+    res.writeHead(200, {
+      'Content-Type': inline && type ? type : 'application/octet-stream',
+      'Content-Length': st.size,
+      'Content-Disposition': `${inline && type ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': 'sandbox; default-src \'none\'; img-src \'self\'; media-src \'self\'; style-src \'unsafe-inline\'',
+      'Cache-Control': 'no-store',
+    });
+    fs.createReadStream(abs).pipe(res);
+  });
+}
+
 const server = http.createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, 'http://localhost');
+  const url = new URL(req.url, 'http://localhost');
+  const { pathname } = url;
   const handler = routes[`${req.method} ${pathname}`];
   try {
-    if (handler) return await handler(req, res);
+    if (handler) return await handler(req, res, url);
     if (req.method === 'GET' && !pathname.startsWith('/api/')) return serveStatic(req, res, pathname);
     send(res, 404, { error: 'Not found' });
   } catch (e) {
-    if (!res.headersSent) send(res, 500, { error: e.message });
+    if (!res.headersSent) send(res, e instanceof SyncError ? e.status : 500, { error: e.message });
+    else res.destroy();
   }
 });
 
 const STARTED_AT = Date.now();
 logActivity(`SORKA NODE v${VERSION} started`, 'system');
+
+// ------------------------------------------------------ search + sync ----
+fs.mkdirSync(SYNC_DIR, { recursive: true });
+const sync = new SyncService({
+  root: SYNC_DIR,
+  backupDir: BACKUP_DIR,
+  maxUpload: MAX_UPLOAD,
+  log: (t) => logActivity(t, 'sync'),
+  onChange: (ev) => {
+    if (ev.dirs) broadcast('sync', { dirs: ev.dirs });
+    broadcast('state', { sync: sync.status(), activity: state.activity.slice(0, 20) });
+  },
+});
+const searchRoots = process.env.SORKA_SEARCH_DIRS
+  ? parseDirs(process.env.SORKA_SEARCH_DIRS)
+  : [{ label: 'Sync', path: SYNC_DIR }, ...parseDirs(path.join(os.homedir(), 'Documents'))];
+const search = new SearchIndex({
+  roots: searchRoots,
+  log: (t) => logActivity(t, 'search'),
+  onChange: () => broadcast('state', { search: search.status(), activity: state.activity.slice(0, 20) }),
+});
+function applyServices() {
+  sync.setEnabled(!!state.services.sync.enabled);
+  search.setEnabled(!!state.services.search.enabled);
+}
+applyServices();
 refreshDevices();
 refreshAi();
 setInterval(tick, 1000);

@@ -55,6 +55,13 @@ const ICONS = {
   shield: '<path d="M12 3 4.5 6v6c0 4.5 3.2 7.8 7.5 9 4.3-1.2 7.5-4.5 7.5-9V6z"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.6-.9 1.6-1.6 0-.9-.6-1.2-.6-2.1 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4c0-4.8-4-8.7-9-8.7z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   power: '<path d="M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
+  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10.5 5-3v9l-5-3z"/>',
+  code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
   sliders: '<path d="M5 21v-7M5 10V3M12 21v-9M12 8V3M19 21v-5M19 12V3M2 14h6M9 8h6M16 16h6"/>',
 };
 const icon = (name, cls = '') =>
@@ -97,12 +104,19 @@ function fmtDate(ts, opts) {
   catch { return new Intl.DateTimeFormat('en-US', opts).format(ts); }
 }
 
-function toast(msg) {
+function toast(msg, action) {
   const el = $('#toast');
   el.textContent = msg;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'toast-btn';
+    b.textContent = action.label;
+    b.onclick = () => { el.hidden = true; action.fn(); };
+    el.appendChild(b);
+  }
   el.hidden = false;
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => (el.hidden = true), 2800);
+  toast.t = setTimeout(() => (el.hidden = true), action ? 6000 : 2800);
 }
 
 // ---------------------------------------------------------------- charts --
@@ -213,6 +227,7 @@ async function connect() {
   const es = new EventSource('api/stream');
   es.addEventListener('metrics', (e) => onMetrics(JSON.parse(e.data)));
   es.addEventListener('state', (e) => onState(JSON.parse(e.data)));
+  es.addEventListener('sync', () => { if (S.view === 'sync') loadFiles(); });
   es.onopen = () => { S.connected = true; updateChrome(); };
   es.onerror = () => { S.connected = false; updateChrome(); };
   render();
@@ -270,7 +285,22 @@ const Demo = (() => {
       running: [{ name: 'llama3.1:8b', size: 4.9e9, vram: 0.8 * GB }],
     },
     capabilities: { netRates: true, diskRates: true, devices: true },
+    search: { enabled: true, indexing: false, files: 1284, textFiles: 871, terms: 40211, lastIndexed: now - 4 * 60e3, durationMs: 840, roots: [{ label: 'Sync', path: '/home/sorka/SORKA' }, { label: 'Documents', path: '/home/sorka/Documents' }] },
+    sync: { enabled: true, root: '/home/sorka/SORKA', backupDir: '/mnt/backup', files: 342, folders: 18, bytes: 4.2 * GB, trash: 3, mirror: { running: false, lastRun: now - 20 * 60e3, copied: 4, bytes: 0, files: 342, error: null } },
   };
+  const DEMO_FILES = {
+    '': [['Documents', 'dir'], ['Music', 'dir'], ['Photos', 'dir'], ['garden-plan.md', 'file', 2400], ['taxes-2026.pdf', 'file', 812e3], ['vacation.mp4', 'file', 1.4e9]],
+    Documents: [['meeting-notes.txt', 'file', 3100], ['budget.xlsx', 'file', 48e3]],
+    Music: [['demo-track.flac', 'file', 31e6]],
+    Photos: [['beach.jpg', 'file', 4.1e6], ['sunset.png', 'file', 6.3e6]],
+  };
+  const DEMO_DOCS = [
+    ['Sync', 'garden-plan.md', 'Quarterly budget for the garden project. Tomatoes, basil and a new irrigation pump.'],
+    ['Sync', 'Documents/meeting-notes.txt', 'Meeting notes: renew the irrigation contract and plan the spring backup.'],
+    ['Sync', 'taxes-2026.pdf', null], ['Sync', 'Photos/beach.jpg', null], ['Sync', 'Photos/sunset.png', null],
+    ['Documents', 'recipes/pesto.md', 'Basil, garlic, pine nuts, parmesan and olive oil. Blend until smooth.'],
+    ['Sync', 'Music/demo-track.flac', null], ['Sync', 'vacation.mp4', null],
+  ];
   function tick() {
     cpu = walk(cpu, 6, 3, 45); ram = walk(ram, 1.2, 22, 40);
     rx = Math.max(20e3, walk(rx, 260e3, 20e3, 1.8e6) * (Math.random() < 0.08 ? 3 : 1));
@@ -294,6 +324,23 @@ const Demo = (() => {
       render();
       setInterval(() => onMetrics(tick()), 1000);
     },
+    async get(path) {
+      const u = new URL(path, 'http://x/');
+      if (u.pathname === '/api/sync/list') {
+        const p = u.searchParams.get('path') || '';
+        return { path: p, entries: (DEMO_FILES[p] || []).map(([name, type, size]) => ({ name, type, size: size ?? null, mtime: now - Math.random() * 9e8 })) };
+      }
+      if (u.pathname === '/api/sync/trash') return { items: [{ id: 'x', path: 'old-draft.docx', type: 'file', deletedAt: now - 3600e3, size: 20e3 }] };
+      if (u.pathname === '/api/search') {
+        const words = (u.searchParams.get('q').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+        const type = u.searchParams.get('type');
+        const results = DEMO_DOCS.filter(([, p, text]) => words.every((w) => (p + ' ' + (text || '')).toLowerCase().includes(w)))
+          .map(([root, p, text]) => ({ root, path: p, name: p.split('/').pop(), kind: kindOf(p), size: 24e3, mtime: now - 86400e3, snippet: text }))
+          .filter((r) => !type || r.kind === type);
+        return { query: u.searchParams.get('q'), total: results.length, ms: 0.3, results };
+      }
+      throw new Error('Not available in demo mode');
+    },
     async api(path, body) {
       await new Promise((r) => setTimeout(r, 300));
       const log = (text, kind) => snap.activity.unshift({ text, kind, at: Date.now() });
@@ -309,6 +356,7 @@ const Demo = (() => {
         await new Promise((r) => setTimeout(r, 700));
         return { model: 'demo', reply: 'This is a demo preview, so no model is running. Start the SORKA NODE server (node server.js) with Ollama installed and this assistant answers with your local model — nothing leaves your machine.' };
       }
+      if (path.startsWith('api/sync/') || path.startsWith('api/search/')) throw new Error('Needs a live SORKA NODE server');
       if (path.startsWith('api/tools/')) return { ok: true, output: 'Demo mode: network tools run on a live SORKA NODE server.' };
       throw new Error('Not available in demo mode');
     },
@@ -321,6 +369,8 @@ const NAV = [
   ['ai', 'AI', 'ai'],
   ['storage', 'Storage', 'storage'],
   ['network', 'Network', 'network'],
+  ['search', 'Search', 'search'],
+  ['sync', 'Sync', 'sync'],
   ['services', 'Services', 'services'],
   ['settings', 'Settings', 'settings'],
   ['updates', 'Updates', 'updates'],
@@ -491,8 +541,11 @@ const VIEWS = {
       set('coreSummary', servicesSummary());
       setHTML('tiles', ['ai', 'connect', 'search', 'sync'].map((id) => {
         const s = snap.services[id];
-        return `<a class="tile" href="#/services">${icon(s.icon)}<span class="name">${esc(s.name)}</span>
-          <span class="state"><span class="dot ${s.enabled ? '' : 'idle'}"></span>${s.enabled ? 'Active' : 'Stopped'}</span></a>`;
+        const extra = s.enabled && id === 'search' ? ` · ${(snap.search.files || 0).toLocaleString()} files`
+          : s.enabled && id === 'sync' ? ` · ${(snap.sync.files || 0).toLocaleString()} files` : '';
+        const href = id === 'search' || id === 'sync' ? `#/${id}` : id === 'ai' ? '#/ai' : '#/services';
+        return `<a class="tile" href="${href}">${icon(s.icon)}<span class="name">${esc(s.name)}</span>
+          <span class="state"><span class="dot ${s.enabled ? '' : 'idle'}"></span>${s.enabled ? 'Active' : 'Stopped'}${extra}</span></a>`;
       }).join(''));
       setHTML('activity', activityHTML(4));
       setHTML('devices', devicesHTML(3));
@@ -696,7 +749,7 @@ const VIEWS = {
         <div class="trow">${icon(s.icon)}
           <div><div>${esc(s.name)}</div><div class="desc">${esc(s.desc)}</div></div>
           <span class="state-tag ${s.enabled ? '' : 'off'}"><span class="dot"></span>${s.enabled ? 'Running' : 'Stopped'}</span>
-          ${icon('arrow', 'chev')}
+          ${['search', 'sync', 'ai'].includes(id) ? `<a href="#/${id}" aria-label="Open ${esc(s.name)}" class="chev-link">${icon('arrow', 'chev')}</a>` : icon('arrow', 'chev')}
           <label class="switch" title="${s.locked ? 'Required — always on' : ''}"><input type="checkbox" data-svc="${id}" ${s.enabled ? 'checked' : ''} ${s.locked ? 'disabled' : ''} aria-label="${esc(s.name)}"><span></span></label>
         </div>`).join('');
       setHTML('svc', html);
@@ -815,6 +868,360 @@ const VIEWS = {
     },
   },
 };
+
+// ----------------------------------------------------- search + sync ----
+async function apiGet(path) {
+  if (S.demo) return Demo.get(path);
+  const res = await fetch(path, { cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+const KIND_ICON = { image: 'image', audio: 'music', video: 'video', document: 'file', code: 'code', archive: 'archive', other: 'file' };
+function kindOf(name) {
+  const ext = (name.match(/\.[^.]+$/) || [''])[0].toLowerCase();
+  if (/^\.(jpe?g|png|gif|webp|heic|svg|bmp|tiff)$/.test(ext)) return 'image';
+  if (/^\.(mp3|flac|wav|m4a|ogg|aac|opus)$/.test(ext)) return 'audio';
+  if (/^\.(mp4|mkv|mov|avi|webm)$/.test(ext)) return 'video';
+  if (/^\.(zip|tar|gz|7z|rar|bz2|xz)$/.test(ext)) return 'archive';
+  if (/^\.(js|ts|tsx|jsx|py|rb|go|rs|java|c|h|cpp|cs|php|sh|sql|json|ya?ml|toml|html|css)$/.test(ext)) return 'code';
+  if (/^\.(pdf|docx?|odt|rtf|txt|md|xlsx?|csv|pptx?|pages|key)$/.test(ext)) return 'document';
+  return 'other';
+}
+
+// Escape first, then wrap matches — never build HTML from unescaped text.
+function highlight(text, q) {
+  const words = (String(q).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 1);
+  if (!words.length) return esc(text);
+  const re = new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'giu');
+  return String(text).split(re).map((part, i) => (i % 2 ? `<mark>${esc(part)}</mark>` : esc(part))).join('');
+}
+
+function serviceOff(id, what) {
+  const s = S.snap.services[id];
+  return `<div class="card off-card">${icon(s.icon)}
+    <div style="font-size:18px;font-weight:500">${esc(s.name)} is stopped</div>
+    <div class="muted">${what}</div>
+    <button class="btn primary" data-start="${id}">Start ${esc(s.name)}</button></div>`;
+}
+
+const searchUI = { q: '', type: '', timer: null, seq: 0, last: null };
+
+async function runSearch() {
+  const box = $('#results');
+  if (!box) return;
+  const q = searchUI.q.trim();
+  const st = S.snap.search;
+  if (!q) {
+    searchUI.last = null;
+    $('#s-meta').textContent = '';
+    box.innerHTML = `<div class="empty">Type to search ${(st.files || 0).toLocaleString()} files by name and by the text inside documents and code. Nothing leaves this node.</div>`;
+    return;
+  }
+  const seq = ++searchUI.seq;
+  try {
+    const r = await apiGet(`api/search?q=${encodeURIComponent(q)}${searchUI.type ? `&type=${searchUI.type}` : ''}`);
+    if (seq !== searchUI.seq) return; // a newer query is in flight
+    searchUI.last = r;
+    $('#s-meta').textContent = `${r.total.toLocaleString()} result${r.total === 1 ? '' : 's'} · ${r.ms} ms`;
+    box.innerHTML = r.results.length ? r.results.map((x) => `
+      <button class="result" data-open-root="${esc(x.root)}" data-open-path="${esc(x.path)}">
+        ${icon(KIND_ICON[x.kind] || 'file')}
+        <div class="r-main"><div class="r-name">${highlight(x.name, q)}</div>
+          <div class="r-path">${esc(x.root)} / ${esc(x.path)} · ${fmtBytes(x.size)} · ${fmtDate(x.mtime, { month: 'short', day: 'numeric', year: 'numeric' })}</div>
+          ${x.snippet ? `<div class="r-snip">${highlight(x.snippet, q)}</div>` : ''}</div>
+      </button>`).join('')
+      : `<div class="empty">No files match “${esc(q)}”${searchUI.type ? ' with this filter' : ''}.</div>`;
+  } catch (err) {
+    if (seq === searchUI.seq) box.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+  }
+}
+
+const syncUI = { path: '', entries: [], loading: false };
+
+async function loadFiles() {
+  const box = $('#files');
+  if (!box) return;
+  try {
+    const r = await apiGet(`api/sync/list?path=${encodeURIComponent(syncUI.path)}`);
+    syncUI.entries = r.entries;
+    syncUI.path = r.path;
+  } catch (err) {
+    if (syncUI.path) { syncUI.path = ''; return loadFiles(); }
+    box.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    return;
+  }
+  const parts = syncUI.path ? syncUI.path.split('/') : [];
+  $('#crumbs').innerHTML = [`<button data-cd="">SORKA</button>`]
+    .concat(parts.map((p, i) => `<span>/</span><button data-cd="${esc(parts.slice(0, i + 1).join('/'))}">${esc(p)}</button>`)).join('');
+  const join = (n) => (syncUI.path ? `${syncUI.path}/${n}` : n);
+  box.innerHTML = syncUI.entries.length ? syncUI.entries.map((e) => {
+    const rel = join(e.name);
+    return `<div class="frow">
+      ${icon(e.type === 'dir' ? 'folder' : KIND_ICON[kindOf(e.name)] || 'file')}
+      ${e.type === 'dir'
+        ? `<button class="fname" data-cd="${esc(rel)}">${esc(e.name)}</button>`
+        : `<a class="fname" href="api/sync/file?path=${encodeURIComponent(rel)}&inline=1" target="_blank" rel="noopener">${esc(e.name)}</a>`}
+      <span class="muted fsize">${e.type === 'dir' ? '—' : fmtBytes(e.size)}</span>
+      <span class="muted fdate">${fmtDate(e.mtime, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+      <span class="factions">
+        ${e.type === 'dir' ? '' : `<a class="icon-btn" href="api/sync/file?path=${encodeURIComponent(rel)}" download aria-label="Download ${esc(e.name)}" title="Download">${icon('download')}</a>`}
+        <button class="icon-btn" data-rename="${esc(rel)}" aria-label="Rename ${esc(e.name)}" title="Rename">${icon('edit')}</button>
+        <button class="icon-btn" data-del="${esc(rel)}" aria-label="Delete ${esc(e.name)}" title="Move to trash">${icon('trash')}</button>
+      </span></div>`;
+  }).join('') : `<div class="empty">${syncUI.path ? 'This folder is empty.' : 'Your SORKA folder is empty.'} Drop files here or press Upload — they'll be available on every device.</div>`;
+}
+
+function uploadFiles(files) {
+  if (S.demo) return toast('Uploading needs a live SORKA NODE server');
+  const list = $('#uploads');
+  const jobs = [...files].map((file) => new Promise((resolve) => {
+    const row = document.createElement('div');
+    row.className = 'upl';
+    row.innerHTML = `<span class="grow">${esc(file.name)}</span><div class="bar"><i style="width:0"></i></div><span class="muted pct">0%</span>`;
+    list.appendChild(row);
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `api/sync/file?dir=${encodeURIComponent(syncUI.path)}&name=${encodeURIComponent(file.name)}`);
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const p = Math.round((e.loaded / e.total) * 100);
+      $('i', row).style.width = `${p}%`;
+      $('.pct', row).textContent = `${p}%`;
+    };
+    xhr.onloadend = () => {
+      const ok = xhr.status >= 200 && xhr.status < 300;
+      if (!ok) {
+        let msg = 'failed';
+        try { msg = JSON.parse(xhr.responseText).error; } catch { /* keep default */ }
+        $('.pct', row).textContent = msg;
+        row.classList.add('bad');
+        setTimeout(() => row.remove(), 6000);
+      } else {
+        $('.pct', row).textContent = 'Synced';
+        setTimeout(() => row.remove(), 1500);
+      }
+      resolve(ok);
+    };
+    xhr.send(file);
+  }));
+  Promise.all(jobs).then((r) => {
+    const n = r.filter(Boolean).length;
+    if (n) toast(`${n} file${n > 1 ? 's' : ''} synced`);
+    loadFiles();
+  });
+}
+
+async function openTrash() {
+  const body = openModal('Sync Trash', '<div id="trash-list" class="empty">Loading…</div>');
+  const draw = async () => {
+    const { items } = await apiGet('api/sync/trash');
+    $('#trash-list', body).className = '';
+    $('#trash-list', body).innerHTML = items.length ? `
+      <div class="list">${items.map((t) => `
+        <div class="list-row">${icon(t.type === 'dir' ? 'folder' : 'file').replace('<svg', '<svg style="width:20px;height:20px;flex:none"')}
+          <span class="grow">${esc(t.path)}</span><span class="when">${ago(t.deletedAt)}</span>
+          <button class="btn sm" data-restore="${esc(t.id)}">Restore</button></div>`).join('')}</div>
+      <div style="margin-top:18px;text-align:right"><button class="btn sm" id="empty-trash">Empty trash</button></div>`
+      : '<div class="empty">Trash is empty.</div>';
+    $('#empty-trash', body)?.addEventListener('click', async () => {
+      if (!confirm('Permanently delete everything in the trash?')) return;
+      await api('api/sync/trash/empty');
+      toast('Trash emptied');
+      draw();
+    });
+  };
+  body.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-restore]');
+    if (!b) return;
+    b.disabled = true;
+    try { const r = await api('api/sync/restore', { id: b.dataset.restore }); toast(`Restored ${r.path}`); } catch (err) { toast(err.message); }
+    draw();
+    loadFiles();
+  });
+  draw().catch((err) => { $('#trash-list', body).textContent = err.message; });
+}
+
+Object.assign(VIEWS, {
+  // ========================================================== SEARCH ==
+  search: {
+    title: 'Search',
+    subtitle: 'Private search across your own files.',
+    render: () => {
+      VIEWS.search.on = S.snap.search.enabled && S.snap.services.search.enabled;
+      if (!VIEWS.search.on) return serviceOff('search', 'Turn it on to index your files and search them from any device.');
+      const kinds = [['', 'All'], ['document', 'Documents'], ['code', 'Code'], ['image', 'Images'], ['audio', 'Audio'], ['video', 'Video']];
+      return `
+      <div class="card">
+        <form class="ask" id="search-form" style="margin-top:0" role="search">
+          ${icon('search').replace('<svg', '<svg style="width:22px;height:22px;flex:none;color:var(--muted)"')}
+          <input id="q" placeholder="Search your files…" value="${esc(searchUI.q)}" autocomplete="off" aria-label="Search your files">
+          <kbd>/</kbd>
+        </form>
+        <div class="chips" id="kinds">${kinds.map(([k, l]) => `<button class="btn sm ${searchUI.type === k ? 'on' : ''}" data-kind="${k}">${l}</button>`).join('')}</div>
+      </div>
+      <div class="row split-wide">
+        <div class="card"><div class="card-head"><div class="card-title" style="font-size:15px">Results</div><span class="muted small" id="s-meta"></span></div><div id="results"></div></div>
+        <div class="card">
+          <div class="card-head"><div class="card-title" style="font-size:15px">Index</div><span class="state-tag" data-k="idxState"></span></div>
+          <div class="trio" style="grid-template-columns:1fr 1fr;row-gap:18px">
+            <div><div class="v" data-k="idxFiles">—</div><div class="k">Files</div></div>
+            <div><div class="v" data-k="idxText">—</div><div class="k">Full-text</div></div>
+            <div><div class="v" data-k="idxTerms">—</div><div class="k">Words</div></div>
+            <div><div class="v" data-k="idxTime">—</div><div class="k">Last build</div></div>
+          </div>
+          <div class="muted small" style="margin:20px 0 8px">Folders</div>
+          <div data-k="idxRoots"></div>
+          <button class="btn sm" style="margin-top:16px" id="reindex">${icon('updates')}Rebuild index</button>
+        </div>
+      </div>`;
+    },
+    mount() {
+      if (!VIEWS.search.on) return;
+      const input = $('#q');
+      input.addEventListener('input', () => {
+        searchUI.q = input.value;
+        clearTimeout(searchUI.timer);
+        searchUI.timer = setTimeout(runSearch, 120);
+      });
+      $('#search-form').addEventListener('submit', (e) => { e.preventDefault(); runSearch(); });
+      $('#kinds').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-kind]');
+        if (!b) return;
+        searchUI.type = b.dataset.kind;
+        $$('[data-kind]').forEach((x) => x.classList.toggle('on', x === b));
+        runSearch();
+      });
+      $('#results').addEventListener('click', (e) => {
+        const r = e.target.closest('[data-open-path]');
+        if (!r) return;
+        if (S.demo) return toast('Opening files needs a live SORKA NODE server');
+        window.open(`api/search/file?root=${encodeURIComponent(r.dataset.openRoot)}&path=${encodeURIComponent(r.dataset.openPath)}&inline=1`, '_blank', 'noopener');
+      });
+      $('#reindex').addEventListener('click', async () => {
+        try { await api('api/search/reindex'); toast('Rebuilding index…'); } catch (err) { toast(err.message); }
+      });
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      runSearch();
+    },
+    update() {
+      const st = S.snap.search;
+      if ((st.enabled && S.snap.services.search.enabled) !== VIEWS.search.on) return render();
+      if (!VIEWS.search.on) return;
+      setHTML('idxState', st.indexing ? '<span class="dot live"></span>Indexing…' : '<span class="dot"></span>Up to date');
+      set('idxFiles', (st.files || 0).toLocaleString());
+      set('idxText', (st.textFiles || 0).toLocaleString());
+      set('idxTerms', (st.terms || 0).toLocaleString());
+      set('idxTime', st.lastIndexed ? ago(st.lastIndexed) : '—');
+      setHTML('idxRoots', st.roots.map((r) => `<div class="list-row" style="padding:5px 0">${icon('folder').replace('<svg', '<svg style="width:18px;height:18px;flex:none;color:var(--muted)"')}<span>${esc(r.label)}</span><span class="grow muted small" title="${esc(r.path)}">${esc(r.path)}</span></div>`).join(''));
+      if (st.truncated) set('idxTime', 'Limit reached');
+      if (!searchUI.q && $('#results')) {
+        const empty = $('#results .empty');
+        if (empty) empty.textContent = `Type to search ${(st.files || 0).toLocaleString()} files by name and by the text inside documents and code. Nothing leaves this node.`;
+      }
+    },
+  },
+
+  // ============================================================ SYNC ==
+  sync: {
+    title: 'Sync',
+    subtitle: 'One folder, on every device.',
+    render: () => {
+      VIEWS.sync.on = S.snap.sync.enabled && S.snap.services.sync.enabled;
+      if (!VIEWS.sync.on) return serviceOff('sync', 'Turn it on to share your SORKA folder with every device on your network.');
+      return `
+      <div class="row cols-4">
+        <div class="card mini">${icon('folder')}<div class="k">Folder</div><div class="v sm ell" data-k="root"></div><div class="muted small">Open this page on any device to reach it</div></div>
+        <div class="card mini">${icon('db')}<div class="k">Contents</div><div class="v" data-k="count">—</div><div class="muted small" data-k="countSub"></div></div>
+        <div class="card mini">${icon('backup')}<div class="k">Backup mirror</div><div class="v sm" data-k="mirror">—</div>
+          <div class="muted small ell" data-k="mirrorSub"></div><div class="mini-foot"><button class="btn sm" id="mirror-now">Back up now</button></div></div>
+        <div class="card mini">${icon('trash')}<div class="k">Trash</div><div class="v" data-k="trash">—</div>
+          <div class="muted small">Deleted files wait here until you empty it</div><div class="mini-foot"><button class="btn sm" id="open-trash">Open trash</button></div></div>
+      </div>
+      <div class="card dropzone" id="dropzone">
+        <div class="card-head">
+          <nav class="crumbs" id="crumbs" aria-label="Folder"></nav>
+          <div style="display:flex;gap:10px">
+            <button class="btn sm" id="new-folder">${icon('folder')}New folder</button>
+            <label class="btn sm primary" tabindex="0">${icon('upload')}Upload<input type="file" multiple id="up-input" hidden></label>
+          </div>
+        </div>
+        <div id="uploads"></div>
+        <div class="frow fhead"><span></span><span>Name</span><span class="fsize">Size</span><span class="fdate">Modified</span><span></span></div>
+        <div id="files"><div class="empty">Loading…</div></div>
+        <div class="drop-hint">${icon('upload')}Drop to sync into ${'SORKA'}</div>
+      </div>`;
+    },
+    mount() {
+      if (!VIEWS.sync.on) return;
+      const dz = $('#dropzone');
+      dz.addEventListener('click', async (e) => {
+        const cd = e.target.closest('[data-cd]');
+        if (cd) { syncUI.path = cd.dataset.cd; return loadFiles(); }
+        const rn = e.target.closest('[data-rename]');
+        if (rn) {
+          const old = rn.dataset.rename.split('/').pop();
+          const name = prompt('Rename to', old);
+          if (!name || name === old) return;
+          try { await api('api/sync/rename', { path: rn.dataset.rename, name }); loadFiles(); } catch (err) { toast(err.message); }
+          return;
+        }
+        const del = e.target.closest('[data-del]');
+        if (del) {
+          try {
+            const { trashed } = await api('api/sync/delete', { path: del.dataset.del });
+            toast(`Moved ${del.dataset.del.split('/').pop()} to trash`, { label: 'Undo', fn: async () => { await api('api/sync/restore', { id: trashed }); loadFiles(); } });
+            loadFiles();
+          } catch (err) { toast(err.message); }
+        }
+      });
+      $('#up-input').addEventListener('change', (e) => { uploadFiles(e.target.files); e.target.value = ''; });
+      $('label[tabindex]', dz).addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#up-input').click(); } });
+      $('#new-folder').addEventListener('click', async () => {
+        const name = prompt('Folder name', 'New folder');
+        if (!name) return;
+        try { await api('api/sync/mkdir', { dir: syncUI.path, name }); loadFiles(); } catch (err) { toast(err.message); }
+      });
+      $('#open-trash').addEventListener('click', openTrash);
+      $('#mirror-now').addEventListener('click', async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        try { const r = await api('api/sync/mirror'); toast(r.error ? `Backup failed: ${r.error}` : `Backup done — ${r.copied} file${r.copied === 1 ? '' : 's'} copied`); } catch (err) { toast(err.message); }
+        b.disabled = false;
+      });
+      let depth = 0;
+      dz.addEventListener('dragenter', (e) => { if (e.dataTransfer?.types.includes('Files')) { depth++; dz.classList.add('drag'); } });
+      dz.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; dz.classList.remove('drag'); } });
+      dz.addEventListener('dragover', (e) => e.preventDefault());
+      dz.addEventListener('drop', (e) => {
+        e.preventDefault();
+        depth = 0;
+        dz.classList.remove('drag');
+        const files = [...(e.dataTransfer?.files || [])].filter((f) => f.size || f.type);
+        if (files.length) uploadFiles(files);
+      });
+      loadFiles();
+    },
+    update() {
+      const st = S.snap.sync;
+      if ((st.enabled && S.snap.services.sync.enabled) !== VIEWS.sync.on) return render();
+      if (!VIEWS.sync.on) return;
+      set('root', st.root);
+      $('[data-k="root"]').title = st.root;
+      set('count', `${(st.files || 0).toLocaleString()} files`);
+      set('countSub', `${st.folders || 0} folder${st.folders === 1 ? '' : 's'} · ${fmtBytes(st.bytes || 0)}`);
+      const m = st.mirror;
+      if (!st.backupDir) { set('mirror', 'Not set up'); set('mirrorSub', 'Set SORKA_BACKUP_DIR'); $('#mirror-now').hidden = true; }
+      else {
+        set('mirror', m.running ? 'Backing up…' : m.error ? 'Failed' : m.lastRun ? `Done ${ago(m.lastRun)}` : 'Waiting');
+        set('mirrorSub', m.error ? m.error : m.lastRun ? `${m.files} files on ${st.backupDir}` : st.backupDir);
+        $('[data-k="mirrorSub"]').title = st.backupDir;
+      }
+      set('trash', `${st.trash || 0} item${st.trash === 1 ? '' : 's'}`);
+    },
+  },
+});
 
 // ------------------------------------------------------------ actions ----
 function openModal(title, html) {
@@ -1004,9 +1411,23 @@ $('#theme-btn').addEventListener('click', () => setTheme(document.documentElemen
 window.addEventListener('hashchange', render);
 document.addEventListener('click', (e) => {
   if (e.target.closest('[data-close]')) return closeModal();
+  const st = e.target.closest('[data-start]');
+  if (st) {
+    st.disabled = true;
+    api('api/services', { id: st.dataset.start, enabled: true })
+      .then(({ services }) => { S.snap.services = services; toast(`${services[st.dataset.start].name} started`); setTimeout(render, 400); })
+      .catch((err) => { st.disabled = false; toast(err.message); });
+    return;
+  }
   const a = e.target.closest('[data-action]');
   if (a && ACTIONS[a.dataset.action]) ACTIONS[a.dataset.action](a);
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) closeModal(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#modal').hidden) closeModal();
+  if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && $('#modal').hidden) {
+    e.preventDefault();
+    if (S.view === 'search') $('#q')?.focus(); else location.hash = '#/search';
+  }
+});
 setInterval(updateChrome, 15000);
 connect();

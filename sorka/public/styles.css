@@ -337,3 +337,56 @@ pre.out { background: var(--bg); border: 1px solid var(--border); border-radius:
 .stat .meta svg { width: 14px; height: 14px; }
 .stat .big.md svg { width: 20px; height: 20px; }
 code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; background: var(--card-2); border: 1px solid var(--border); padding: 1px 5px; border-radius: 5px; }
+
+/* ---------- search + sync ---------- */
+.off-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 60px 24px; }
+.off-card > svg { width: 44px; height: 44px; color: var(--muted); margin-bottom: 6px; }
+.off-card .btn { margin-top: 12px; }
+kbd { font: 12px var(--font); color: var(--muted); border: 1px solid var(--border-2); border-radius: 6px; padding: 2px 8px; margin-right: 8px; }
+.btn.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+mark { background: rgba(74, 222, 128, .22); color: inherit; border-radius: 3px; padding: 0 1px; }
+.result { display: flex; gap: 16px; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--border); padding: 14px 6px; cursor: pointer; border-radius: 8px; }
+.result:first-child { border-top: 0; }
+.result:hover { background: var(--card-2); }
+.result > svg { width: 22px; height: 22px; flex: none; color: var(--muted); margin-top: 2px; }
+.r-main { min-width: 0; flex: 1; }
+.r-name { font-size: 15px; font-weight: 500; }
+.r-path { color: var(--muted); font-size: 12px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r-snip { color: var(--muted); font-size: 13px; margin-top: 6px; line-height: 1.5; }
+.card.mini { display: flex; flex-direction: column; gap: 6px; }
+.card.mini > svg { width: 24px; height: 24px; color: var(--muted); margin-bottom: 6px; }
+.card.mini .k { color: var(--muted); font-size: 13px; }
+.card.mini .v { font-size: 24px; font-weight: 600; }
+.card.mini .v.sm { font-size: 16px; font-weight: 500; }
+.crumbs { display: flex; align-items: center; gap: 6px; font-size: 16px; min-width: 0; flex-wrap: wrap; }
+.crumbs button { background: none; border: 0; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.crumbs button:hover { background: var(--card-2); }
+.crumbs span { color: var(--faint); }
+.frow { display: grid; grid-template-columns: 26px minmax(0, 1fr) 90px 130px 120px; align-items: center; gap: 14px; padding: 8px 6px; border-top: 1px solid var(--border); border-radius: 8px; }
+.frow:hover { background: var(--card-2); }
+.frow > svg { width: 22px; height: 22px; color: var(--muted); }
+.frow.fhead { color: var(--faint); font-size: 12px; border-top: 0; padding-top: 0; }
+.frow.fhead:hover { background: none; }
+.fname { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fname:hover { text-decoration: underline; }
+.factions { display: flex; justify-content: flex-end; gap: 2px; opacity: .55; }
+.frow:hover .factions, .factions:focus-within { opacity: 1; }
+.factions svg { width: 17px; height: 17px; }
+.chev-link { display: grid; place-items: center; }
+.dropzone .drop-hint { display: none; }
+.dropzone.drag { outline: 2px dashed var(--green); outline-offset: -8px; }
+.dropzone.drag .drop-hint { display: flex; position: absolute; inset: 0; align-items: center; justify-content: center; gap: 10px; background: color-mix(in srgb, var(--bg) 80%, transparent); font-size: 16px; }
+.dropzone .drop-hint svg { width: 22px; height: 22px; }
+.upl { display: grid; grid-template-columns: 1fr 160px 90px; gap: 14px; align-items: center; padding: 6px 0; font-size: 13px; }
+.upl .bar i { background: var(--green); }
+.upl.bad .pct { color: var(--red); }
+.toast { display: flex; align-items: center; gap: 14px; }
+.toast-btn { background: none; border: 0; color: var(--green); font-weight: 600; cursor: pointer; padding: 0; }
+@media (max-width: 900px) {
+  .frow { grid-template-columns: 24px minmax(0, 1fr) 96px; }
+  .frow .fsize, .frow .fdate { display: none; }
+  .factions { opacity: 1; }
+  .upl { grid-template-columns: 1fr 80px 70px; }
+}
+.ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-foot { margin-top: auto; padding-top: 10px; }

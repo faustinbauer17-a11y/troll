@@ -22,6 +22,8 @@ Requires Node 18.15+. Metrics are most complete on Linux, which is also what a R
 | Network | Real throughput (`/proc/net/dev`), interfaces, IP and link speed |
 | Connected devices | Devices on your LAN, from the ARP table, named by reverse DNS |
 | AI | Your installed and loaded models, plus a working chat, through [Ollama](https://ollama.com) on the same machine |
+| **Sync** | A shared folder (`~/SORKA`) that every device can reach from the dashboard: browse, upload (drag and drop), download, rename and delete. Open windows update live, deleted files go to a trash you can restore from, and changed files are copied to a backup disk if you have one |
+| **Search** | Private search across your files, by name and by the text inside documents and code. Results appear as you type and stay current as files change. Searches the Sync folder and `~/Documents` by default |
 | Network tools | Speed test (from your browser to the node), ping and traceroute |
 | Services / Settings / Updates | Toggles and settings are saved in `sorka-state.json`; every change shows up in Recent Activity |
 
@@ -35,6 +37,12 @@ If you open `public/index.html` without the server, the page runs on **simulated
 | `HOST` | `127.0.0.1` | `0.0.0.0` to open it to your LAN |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Local AI runtime |
 | `SORKA_VOLUMES` | auto | e.g. `System:/,Data:/srv/data,Backups:/mnt/backup` |
+| `SORKA_SYNC_DIR` | `~/SORKA` | The shared Sync folder |
+| `SORKA_BACKUP_DIR` | `/mnt/backup` if it exists | Sync copies new and changed files to `<dir>/SORKA` (deletions are not copied, so the backup keeps them) |
+| `SORKA_MAX_UPLOAD_MB` | `10240` | Largest single upload |
+| `SORKA_SEARCH_DIRS` | Sync folder + `~/Documents` | e.g. `Sync:/home/me/SORKA,Docs:/home/me/Documents` |
 | `SORKA_STATE` | `./sorka-state.json` | Where settings and activity are saved |
 
-The SORKA services (Connect, Search, Sync, Music) are placeholders for now: their toggles are saved, but no real process sits behind them yet.
+SORKA Connect and SORKA Music are still placeholders: their toggles are saved, but no real process sits behind them yet. Switching off Sync or Search in Services really stops it, and its API refuses requests until you turn it back on.
+
+Search keeps its index in memory (it is rebuilt when the server starts) and reads the text of text-like files up to 1 MB. It doesn't read inside PDFs or Office documents yet; those match by file name.
