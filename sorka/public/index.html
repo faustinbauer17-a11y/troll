@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SORKA NODE</title>
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linejoin='round'%3E%3Crect width='24' height='24' rx='5' fill='%23000' stroke='none'/%3E%3Cpath d='M12 3.5 19.5 7.8v8.4L12 20.5 4.5 16.2V7.8z'/%3E%3Cpath d='M4.5 7.8 12 12l7.5-4.2M12 12v8.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <a class="brand" href="#/dashboard" aria-label="SORKA home">
+        <span class="brand-mark" data-icon="logo"></span>
+        <span class="brand-word">SORKA</span>
+      </a>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-foot">
+        <div class="node-status"><span class="dot" data-bind="onlineDot"></span> NODE <span class="ok" data-bind="onlineWord">Online</span></div>
+        <div class="muted small" data-bind="uptime">Uptime: —</div>
+        <svg class="side-wave" viewBox="0 0 200 50" preserveAspectRatio="none" data-chart="sideWave"></svg>
+        <div class="side-version">
+          <div data-bind="deviceName">SORKA NODE</div>
+          <div class="muted" data-bind="versionShort">v1.0.0</div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <div class="eyebrow" data-bind="deviceName">SORKA NODE</div>
+          <h1 id="page-title">Dashboard</h1>
+          <p class="subtitle" id="page-subtitle"></p>
+        </div>
+        <div class="top-right">
+          <span class="mode-badge" id="mode-badge" hidden>Demo data</span>
+          <span class="status"><span class="dot" data-bind="onlineDot"></span><span class="ok" data-bind="onlineWord">Online</span></span>
+          <span class="divider"></span>
+          <span class="clock" id="clock">--:--</span>
+          <button class="icon-btn" id="theme-btn" aria-label="Toggle light / dark theme" data-icon="sun"></button>
+          <button class="icon-btn avatar" aria-label="Account" data-icon="user"></button>
+        </div>
+      </header>
+      <section id="view" class="view" aria-live="polite"></section>
+    </main>
+  </div>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <h3 id="modal-title"></h3>
+        <button class="icon-btn" data-close aria-label="Close" data-icon="x"></button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

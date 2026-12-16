@@ -1,0 +1,14 @@
+{
+  "name": "sorka-node",
+  "version": "1.0.0",
+  "description": "SORKA NODE — live dashboards for your personal server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.15"
+  },
+  "license": "MIT",
+  "private": true
+}
