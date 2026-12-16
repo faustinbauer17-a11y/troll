@@ -68,10 +68,22 @@ jobs:
           if ($html.Content -notmatch "SORKA") { throw "UI not served" }
           $ping = Invoke-RestMethod "http://127.0.0.1:$port/api/tools/ping" -Method Post -Body '{"host":"127.0.0.1"}'
           Write-Host "Ping ok: $($ping.ok)"
-          $mem = (Get-Process -Id $p.Id).WorkingSet64 / 1MB
-          $web = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum / 1MB
-          Write-Host ("RAM: app {0:N0} MB, WebView2 {1:N0} MB" -f $mem, $web)
+          function Report($label, $id) {
+            $app = Get-Process -Id $id
+            $web = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue)
+            $webPriv = ($web | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+            Write-Host ("RAM {0}: app {1:N0} MB private ({2:N0} MB working set); WebView2 {3} processes, {4:N0} MB private" -f $label, ($app.PrivateMemorySize64/1MB), ($app.WorkingSet64/1MB), $web.Count, $webPriv)
+          }
+          Start-Sleep -Seconds 5
+          Report "window open" $p.Id
           Stop-Process -Id $p.Id -Force
+          Start-Sleep -Seconds 3
+          # background mode: what runs all day in the tray (also how "Start with Windows" launches it)
+          $h = Start-Process -FilePath $exe.FullName -ArgumentList "--hidden" -PassThru
+          Start-Sleep -Seconds 15
+          Invoke-RestMethod "http://127.0.0.1:$port/api/snapshot" | Out-Null
+          Report "tray only" $h.Id
+          Stop-Process -Id $h.Id -Force
 
       - uses: actions/upload-artifact@v4
         with:

@@ -140,12 +140,9 @@ fn show_main(app: &AppHandle) {
     if let Ok(w) = built {
         let app2 = app.clone();
         w.on_window_event(move |e| {
-            if let WindowEvent::CloseRequested { api, .. } = e {
-                // closing hides to the tray: Sync, Search and phone access keep running
-                api.prevent_close();
-                if let Some(w) = app2.get_webview_window("main") {
-                    let _ = w.hide();
-                }
+            if let WindowEvent::CloseRequested { .. } = e {
+                // Closing really closes the window (freeing the web engine's memory);
+                // SORKA keeps running in the tray and reopens it on demand.
                 let st = app2.state::<AppState>();
                 if !st.pref("trayHintShown") {
                     st.set_pref("trayHintShown", true);
