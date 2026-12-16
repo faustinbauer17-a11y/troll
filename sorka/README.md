@@ -1,6 +1,8 @@
 # SORKA NODE — live dashboards
 
 A live control panel for your personal server, in seven screens: Dashboard, AI, Storage, Network, Services, Settings and Updates.
+![SORKA NODE dashboard](preview.png)
+
 It's one small Node.js server with **no dependencies**, plus a single-page UI that updates every second.
 
 ```bash
