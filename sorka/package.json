@@ -1,14 +1,57 @@
 {
   "name": "sorka-node",
+  "productName": "SORKA NODE",
   "version": "1.0.0",
-  "description": "SORKA NODE — live dashboards for your personal server",
-  "main": "server.js",
+  "description": "SORKA NODE — your personal infrastructure dashboard",
+  "author": "SORKA",
+  "main": "electron/main.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "app": "electron .",
+    "dist:win": "electron-builder --win --x64"
   },
   "engines": {
     "node": ">=18.15"
   },
   "license": "MIT",
-  "private": true
+  "private": true,
+  "build": {
+    "appId": "com.sorka.node",
+    "productName": "SORKA NODE",
+    "artifactName": "SORKA-NODE-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "server.js",
+      "lib/**",
+      "public/**",
+      "electron/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "electron/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "SORKA NODE",
+      "runAfterFinish": true
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  }
 }

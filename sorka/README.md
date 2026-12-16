@@ -5,6 +5,29 @@ A live control panel for your personal server, in seven screens: Dashboard, AI, 
 
 It's one small Node.js server with **no dependencies**, plus a single-page UI that updates every second.
 
+## Windows app
+
+Download **SORKA-NODE-Setup-x.y.z.exe** from the repo's [Releases](../../releases) page, run it, and SORKA NODE gets a Start-menu and desktop icon. You don't need Node.js or PowerShell. The setup doesn't need administrator rights.
+
+- **Closing the window** keeps SORKA running in the tray (bottom-right, next to the clock), so Sync, Search and phone access stay available. Right-click the tray icon for **Start with Windows**, **Allow other devices on my network**, **Open Sync folder** and **Quit**.
+- **Your Sync folder** is `C:\Users\<you>\SORKA Sync`. Settings are kept in `%APPDATA%\SORKA NODE`. Uninstalling (Settings → Apps) leaves both in place.
+- **The "Windows protected your PC" warning** appears because the app isn't code-signed. Click **More info → Run anyway**.
+
+There's also a portable `.exe` on the Releases page that runs without installing.
+
+### Building the Windows app
+
+```bash
+cd sorka
+npm install
+npx electron-builder --win dir --x64     # → dist/win-unpacked
+makensis build/installer.nsi             # → dist/SORKA-NODE-Setup-1.0.0.exe (needs NSIS)
+npx electron-builder --win portable --x64   # optional single-file portable exe
+npm run app                              # run the desktop app from source
+```
+
+## Run from source (any OS)
+
 ```bash
 cd sorka
 node server.js            # → http://127.0.0.1:8080

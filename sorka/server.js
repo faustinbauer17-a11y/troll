@@ -707,7 +707,32 @@ setInterval(() => broadcast('state', {
 setInterval(() => { for (const c of clients) c.write(': ping\n\n'); }, 20000);
 tick();
 
-server.listen(PORT, HOST, () => {
-  console.log(`SORKA NODE v${VERSION} live at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
-  if (HOST === '127.0.0.1') console.log('Only reachable from this machine. Set HOST=0.0.0.0 to open it to your LAN.');
-});
+// Start (or move) the HTTP server. Used directly below, and by the desktop app.
+function listen(port = PORT, host = HOST) {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      server.once('error', reject);
+      server.listen(port, host, () => {
+        server.off('error', reject);
+        resolve(server.address());
+      });
+    };
+    if (server.listening) {
+      for (const c of clients) c.end();
+      server.closeAllConnections?.();
+      server.close(start);
+    } else start();
+  });
+}
+
+if (require.main === module) {
+  listen().then(() => {
+    console.log(`SORKA NODE v${VERSION} live at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
+    if (HOST === '127.0.0.1') console.log('Only reachable from this machine. Set HOST=0.0.0.0 to open it to your LAN.');
+  }).catch((e) => {
+    console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use — is SORKA NODE already running? Try PORT=8081.` : e.message);
+    process.exit(1);
+  });
+}
+
+module.exports = { listen, server, VERSION, SYNC_DIR };

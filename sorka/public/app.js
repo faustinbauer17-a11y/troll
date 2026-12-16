@@ -780,7 +780,9 @@ const VIEWS = {
           <dl class="kv"><dt>Dashboard address</dt><dd>${esc(location.origin)}</dd>
           <dt>Exposure</dt><dd>${/^(localhost|127\.)/.test(location.hostname) ? 'This machine only' : 'Reachable on your network'}</dd>
           <dt>AI data</dt><dd>Stays on this node (local runtime)</dd></dl>
-          <p class="muted small" style="margin-top:16px">Start the server with <code>HOST=0.0.0.0</code> to reach it from other devices. There is no login, so only do that on a network you trust.</p>`,
+          <p class="muted small" style="margin-top:16px">${navigator.userAgent.includes('Electron')
+            ? 'To reach SORKA from your phone, right-click the SORKA icon in the taskbar tray and turn on <b>Allow other devices on my network</b>.'
+            : 'Start the server with <code>HOST=0.0.0.0</code> to reach it from other devices.'} There is no login, so only do that on a network you trust.</p>`,
         appearance: `
           <div class="card-title" style="font-size:15px;margin-bottom:10px">Appearance</div>
           <div class="form-row"><span>Light theme</span><label class="switch"><input type="checkbox" id="f-theme" ${document.documentElement.dataset.theme === 'light' ? 'checked' : ''} aria-label="Light theme"><span></span></label></div>`,
