@@ -437,7 +437,7 @@ function activityHTML(limit = 4) {
 function aiState() {
   const ai = S.snap.ai;
   if (!S.snap.services.ai.enabled) return { ok: false, word: 'Stopped', note: 'SORKA AI is stopped in Services.' };
-  if (!ai.runtime) return { ok: false, word: 'No runtime', note: 'Install Ollama to run models locally.' };
+  if (!ai.runtime) return { ok: false, word: 'Not connected', note: "Can't reach Ollama on this node." };
   return { ok: true, word: 'Running', note: 'Local AI infrastructure, always ready.' };
 }
 
@@ -614,7 +614,7 @@ const VIEWS = {
       const vram = (ai.running || []).reduce((a, r) => a + (r.vram || 0), 0);
       set('pVram', ai.running?.length ? fmtBytes(vram) : '—');
       drawChart(chart('perf'), [{ values: S.history.cpu.slice(-90) }], { minSpan: 10 });
-      set('modelCount', `${ai.models.length} installed`);
+      set('modelCount', ai.runtime ? `${ai.models.length} installed` : 'Not connected');
       const chosen = S.model || ai.running?.[0]?.name || ai.models[0]?.name;
       setHTML('models', ai.models.length ? ai.models.map((md) => `
         <button class="trow" data-model="${esc(md.name)}" style="width:100%;background:none;border-left:0;border-right:0;border-bottom:0;cursor:pointer;text-align:left">
@@ -622,7 +622,8 @@ const VIEWS = {
           <span class="state-tag ${md.active ? '' : 'off'}"><span class="dot"></span>${md.active ? 'Active' : 'Available'}</span>
           <span class="muted size" style="text-align:right">${fmtBytes(md.size)}</span>${icon('chev', 'chev')}
         </button>`).join('')
-        : `<div class="empty">${ai.runtime ? 'No models installed. Run <code>ollama pull llama3.1:8b</code> on this node.' : 'No local runtime detected. Install <b>Ollama</b> on this node, then <code>ollama pull llama3.1:8b</code>. SORKA picks it up automatically.'}</div>`);
+        : `<div class="empty">${ai.runtime ? 'No models installed. Run <code>ollama pull llama3.2:3b</code> on this node.'
+          : `Can't reach Ollama. Make sure the Ollama app is running on this node — SORKA retries every 15 seconds.${ai.error ? `<br><span class="small">Details: ${esc(ai.error)}</span>` : ''}`}</div>`);
     },
   },
 

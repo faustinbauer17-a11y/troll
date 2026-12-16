@@ -16,7 +16,30 @@ const { SyncService, SyncError } = require('./lib/sync');
 const VERSION = '1.0.0';
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '127.0.0.1';
-const OLLAMA = (process.env.OLLAMA_HOST || 'http://127.0.0.1:11434').replace(/\/$/, '');
+// OLLAMA_HOST may be written the way Ollama itself accepts it: "0.0.0.0",
+// "0.0.0.0:11434", "myhost:11434" or a full URL. Turn it into a URL we can call.
+function normalizeOllamaHost(v) {
+  let h = String(v || '').trim();
+  if (!h) return null;
+  if (!/^https?:\/\//i.test(h)) h = `http://${h}`;
+  try {
+    const u = new URL(h);
+    if (!u.port) u.port = '11434';
+    // 0.0.0.0 / :: mean "listen everywhere" — to connect, use loopback.
+    if (u.hostname === '0.0.0.0') u.hostname = '127.0.0.1';
+    if (u.hostname === '[::]') u.hostname = '[::1]';
+    return u.origin;
+  } catch {
+    return null;
+  }
+}
+const OLLAMA_CANDIDATES = [...new Set([
+  normalizeOllamaHost(process.env.OLLAMA_HOST),
+  'http://127.0.0.1:11434',
+  'http://localhost:11434',
+  'http://[::1]:11434',
+].filter(Boolean))];
+let OLLAMA = OLLAMA_CANDIDATES[0];
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const STATE_FILE = process.env.SORKA_STATE || path.join(__dirname, 'sorka-state.json');
 const IS_LINUX = process.platform === 'linux';
@@ -292,22 +315,46 @@ function tick() {
 
 // ---------------------------------------------------------- ollama / AI ----
 
-async function ollama(pathname, opts = {}, timeout = 1500) {
+async function ollama(pathname, opts = {}, timeout = 8000, base = OLLAMA) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
-    const res = await fetch(OLLAMA + pathname, { ...opts, signal: ctl.signal });
-    if (!res.ok) throw new Error(`Ollama ${res.status}`);
+    const res = await fetch(base + pathname, { ...opts, signal: ctl.signal });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`Ollama answered ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`);
+    }
     return await res.json();
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error(`no answer from ${base} within ${timeout / 1000}s`);
+    throw new Error(`${base}: ${e.cause?.code || e.cause?.message || e.message}`);
   } finally {
     clearTimeout(timer);
   }
 }
 
-let aiStatus = { runtime: false, models: [], running: [], checkedAt: 0 };
+// Find the address Ollama answers on (first try the one that worked last).
+async function ollamaTags() {
+  const errors = [];
+  for (const base of [OLLAMA, ...OLLAMA_CANDIDATES.filter((c) => c !== OLLAMA)]) {
+    try {
+      const tags = await ollama('/api/tags', {}, 8000, base);
+      if (base !== OLLAMA) console.log(`Ollama found at ${base}`);
+      OLLAMA = base;
+      return tags;
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+  throw new Error(errors.join(' | '));
+}
+
+let aiStatus = { runtime: false, models: [], running: [], checkedAt: 0, error: null, url: OLLAMA };
+let lastAiError = null;
 async function refreshAi() {
   try {
-    const [tags, ps] = await Promise.all([ollama('/api/tags'), ollama('/api/ps').catch(() => ({ models: [] }))]);
+    const tags = await ollamaTags();
+    const ps = await ollama('/api/ps').catch(() => ({ models: [] }));
     const running = (ps.models || []).map((m) => ({ name: m.name, size: m.size, vram: m.size_vram || 0 }));
     const wasRuntime = aiStatus.runtime;
     aiStatus = {
@@ -321,10 +368,15 @@ async function refreshAi() {
       })),
       running,
       checkedAt: Date.now(),
+      error: null,
+      url: OLLAMA,
     };
-    if (!wasRuntime) logActivity('SORKA AI runtime detected', 'ai');
-  } catch {
-    aiStatus = { runtime: false, models: [], running: [], checkedAt: Date.now() };
+    lastAiError = null;
+    if (!wasRuntime) logActivity(`SORKA AI connected — ${aiStatus.models.length} models`, 'ai');
+  } catch (e) {
+    aiStatus = { runtime: false, models: [], running: [], checkedAt: Date.now(), error: e.message, url: OLLAMA };
+    if (e.message !== lastAiError) console.log(`Ollama not reachable: ${e.message}`);
+    lastAiError = e.message;
   }
 }
 
@@ -457,7 +509,7 @@ const routes = {
     const { messages, model } = await readJson(req);
     if (!aiStatus.runtime) await refreshAi();
     if (!aiStatus.runtime) {
-      return send(res, 503, { error: `No local AI runtime found at ${OLLAMA}. Install Ollama (ollama.com) and pull a model, e.g. "ollama pull llama3.1:8b".` });
+      return send(res, 503, { error: `Can't reach Ollama (${aiStatus.error}). Make sure the Ollama app is running, then try again.` });
     }
     const name = model || aiStatus.running[0]?.name || aiStatus.models[0]?.name;
     if (!name) return send(res, 503, { error: 'Ollama is running but no models are installed. Try "ollama pull llama3.1:8b".' });
