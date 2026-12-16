@@ -21,7 +21,7 @@ There's also a portable `.exe` on the Releases page that runs without installing
 cd sorka
 npm install
 npx electron-builder --win dir --x64     # → dist/win-unpacked
-makensis build/installer.nsi             # → dist/SORKA-NODE-Setup-1.0.0.exe (needs NSIS)
+makensis build/sorka-installer.nsi             # → dist/SORKA-NODE-Setup-1.0.0.exe (needs NSIS)
 npx electron-builder --win portable --x64   # optional single-file portable exe
 npm run app                              # run the desktop app from source
 ```

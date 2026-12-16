@@ -1,5 +1,6 @@
 ; SORKA NODE Windows installer (per-user, no admin rights needed).
-; Build: npx electron-builder --win dir --x64   then   makensis build/installer.nsi
+; Build (from Linux, no Wine): npx electron-builder --win dir --x64   then   makensis build/sorka-installer.nsi
+; On Windows, `npx electron-builder --win` builds an equivalent installer directly.
 Unicode true
 SetCompressor /SOLID lzma
 RequestExecutionLevel user
