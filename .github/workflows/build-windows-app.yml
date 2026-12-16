@@ -66,7 +66,7 @@ jobs:
           if ($null -eq $snap.latest.net -or $null -eq $snap.latest.disk) { throw "Windows network/disk metrics missing" }
           $html = Invoke-WebRequest "http://127.0.0.1:$port/" -UseBasicParsing
           if ($html.Content -notmatch "SORKA") { throw "UI not served" }
-          $ping = Invoke-RestMethod "http://127.0.0.1:$port/api/tools/ping" -Method Post -Body '{"host":"127.0.0.1"}'
+          $ping = Invoke-RestMethod "http://127.0.0.1:$port/api/tools/ping" -Method Post -Body '{"host":"127.0.0.1"}' -Headers @{ 'X-Sorka-Request' = '1' }
           Write-Host "Ping ok: $($ping.ok)"
           function Report($label, $id) {
             $app = Get-Process -Id $id
