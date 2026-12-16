@@ -64,6 +64,7 @@ pub struct PersistState {
     pub services: IndexMap<String, Service>,
     pub updates: Updates,
     pub activity: Vec<Activity>,
+    pub identity: crate::identity::Identity,
 }
 
 fn default_services() -> IndexMap<String, Service> {
@@ -139,6 +140,7 @@ impl PersistState {
             services: default_services(),
             updates: Updates::default(),
             activity: vec![],
+            identity: crate::identity::Identity::new(),
         }
     }
 
@@ -183,6 +185,12 @@ impl PersistState {
             .and_then(|a| serde_json::from_value::<Vec<Activity>>(a.clone()).ok())
         {
             st.activity = list.into_iter().take(50).collect();
+        }
+        if let Some(id) = saved
+            .get("identity")
+            .and_then(|v| serde_json::from_value::<crate::identity::Identity>(v.clone()).ok())
+        {
+            st.identity = id;
         }
         st
     }

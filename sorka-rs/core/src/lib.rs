@@ -5,6 +5,7 @@ pub mod ai;
 pub mod devices;
 pub mod http;
 pub mod hub;
+pub mod identity;
 pub mod metrics;
 pub mod search;
 pub mod sync;
@@ -111,6 +112,7 @@ pub struct Node {
     pub search: Arc<search::SearchIndex>,
     pub sync: Arc<sync::SyncService>,
     pub started_at: u64,
+    pub limiter: identity::Limiter,
     speed_blob: std::sync::OnceLock<Bytes>,
     hostname: String,
     platform: String,
@@ -137,6 +139,7 @@ impl Node {
             search,
             sync,
             started_at: now_ms(),
+            limiter: identity::Limiter::default(),
             speed_blob: std::sync::OnceLock::new(),
             hostname: sysinfo::System::host_name().unwrap_or_else(|_| "unknown".into()),
             platform: sysinfo::System::long_os_version()
@@ -237,6 +240,7 @@ impl Node {
             "services": st.services,
             "updates": st.updates,
             "activity": st.activity.iter().take(20).collect::<Vec<_>>(),
+            "identity": st.identity.profile(),
             "storage": storage,
             "network": metrics::network_info(),
             "devices": self.devices.json(),

@@ -122,8 +122,10 @@ pub fn router(node: Arc<Node>, shutdown: tokio::sync::watch::Receiver<bool>) -> 
             }
             ok(200, n.sync.run_mirror().await)
         }))
+        .merge(crate::identity::routes())
         .fallback(static_files)
-        .with_state(node)
+        .with_state(node.clone())
+        .layer(axum::middleware::from_fn_with_state(node, crate::identity::guard))
 }
 
 // ------------------------------------------------------------------ live --
@@ -521,11 +523,14 @@ pub async fn serve(node: Arc<Node>, addr: SocketAddr) -> std::io::Result<ServerH
     let (streams_tx, streams_rx) = tokio::sync::watch::channel(false);
     let app = router(node, streams_rx);
     let task = tokio::spawn(async move {
-        let _ = axum::serve(listener, app)
-            .with_graceful_shutdown(async move {
-                let _ = stop_rx.await;
-            })
-            .await;
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async move {
+            let _ = stop_rx.await;
+        })
+        .await;
     });
     Ok(ServerHandle {
         addr,

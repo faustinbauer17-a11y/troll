@@ -215,10 +215,12 @@ async function api(path, body, method = 'POST') {
   if (S.demo) return Demo.api(path, body);
   const res = await fetch(path, {
     method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
+    // our own header: the server refuses changes that come from other websites
+    headers: { 'X-Sorka-Request': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.login) showLogin();
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
@@ -227,6 +229,7 @@ async function connect() {
   try {
     if (location.protocol === 'file:') throw new Error('file');
     const res = await fetch('api/snapshot', { cache: 'no-store' });
+    if (res.status === 401) return showLogin(); // a password is set and this device isn't signed in
     if (!res.ok) throw new Error('no api');
     const snap = await res.json();
     if (!snap || !snap.version) throw new Error('bad api');
@@ -298,6 +301,7 @@ const Demo = (() => {
       running: [{ name: 'llama3.1:8b', size: 4.9e9, vram: 0.8 * GB }],
     },
     capabilities: { netRates: true, diskRates: true, devices: true },
+    identity: { nodeId: 'SORKA-7KQ2-M9XD-4TPA', name: 'Sorka', color: 0, passwordSet: true },
     search: { enabled: true, indexing: false, files: 1284, textFiles: 871, terms: 40211, lastIndexed: now - 4 * 60e3, durationMs: 840, roots: [{ label: 'Sync', path: '/home/sorka/SORKA' }, { label: 'Documents', path: '/home/sorka/Documents' }] },
     sync: { enabled: true, root: '/home/sorka/SORKA', backupDir: '/mnt/backup', files: 342, folders: 18, bytes: 4.2 * GB, trash: 3, mirror: { running: false, lastRun: now - 20 * 60e3, copied: 4, bytes: 0, files: 342, error: null } },
   };
@@ -343,6 +347,12 @@ const Demo = (() => {
         const p = u.searchParams.get('path') || '';
         return { path: p, entries: (DEMO_FILES[p] || []).map(([name, type, size]) => ({ name, type, size: size ?? null, mtime: now - Math.random() * 9e8 })) };
       }
+      if (u.pathname === '/api/id') {
+        return { ...snap.identity, createdAt: now - 30 * 86400e3, you: { local: true, signedIn: false }, sessions: [
+          { id: 'a1', device: 'iPhone · Safari', ip: '192.168.1.24', createdAt: now - 5 * 86400e3, lastSeen: now - 2 * 60e3 },
+          { id: 'b2', device: 'Windows PC · Edge', ip: '192.168.1.87', createdAt: now - 9 * 86400e3, lastSeen: now - 3 * 3600e3 },
+        ] };
+      }
       if (u.pathname === '/api/sync/trash') return { items: [{ id: 'x', path: 'old-draft.docx', type: 'file', deletedAt: now - 3600e3, size: 20e3 }] };
       if (u.pathname === '/api/search') {
         const words = (u.searchParams.get('q').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
@@ -369,6 +379,11 @@ const Demo = (() => {
         await new Promise((r) => setTimeout(r, 700));
         return { model: 'demo', reply: 'This is a demo preview, so no model is running. Start the SORKA NODE server (node server.js) with Ollama installed and this assistant answers with your local model — nothing leaves your machine.' };
       }
+      if (path === 'api/id/profile') {
+        Object.assign(snap.identity, { name: body.name.trim(), color: body.color });
+        return { identity: snap.identity };
+      }
+      if (path.startsWith('api/id/')) throw new Error('Needs a live SORKA NODE server');
       if (path.startsWith('api/sync/') || path.startsWith('api/search/')) throw new Error('Needs a live SORKA NODE server');
       if (path.startsWith('api/tools/')) return { ok: true, output: 'Demo mode: network tools run on a live SORKA NODE server.' };
       throw new Error('Not available in demo mode');
@@ -398,6 +413,7 @@ function buildNav() {
 function updateChrome() {
   const snap = S.snap;
   if (!snap) return;
+  updateAvatar();
   const online = S.demo || S.connected;
   $$('[data-bind="onlineDot"]').forEach((d) => { d.className = `dot ${online ? 'live' : 'off'}`; });
   $$('[data-bind="onlineWord"]').forEach((w) => { w.textContent = online ? 'Online' : 'Offline'; w.style.color = online ? '' : 'var(--red)'; });
@@ -890,6 +906,7 @@ async function apiGet(path) {
   if (S.demo) return Demo.get(path);
   const res = await fetch(path, { cache: 'no-store' });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.login) showLogin();
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
@@ -999,6 +1016,7 @@ function uploadFiles(files) {
     list.appendChild(row);
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', `api/sync/file?dir=${encodeURIComponent(syncUI.path)}&name=${encodeURIComponent(file.name)}`);
+    xhr.setRequestHeader('X-Sorka-Request', '1');
     xhr.upload.onprogress = (e) => {
       if (!e.lengthComputable) return;
       const p = Math.round((e.loaded / e.total) * 100);
@@ -1239,6 +1257,236 @@ Object.assign(VIEWS, {
   },
 });
 
+// ------------------------------------------------------------ SORKA ID ----
+const ID_COLORS = ['#4ade80', '#60a5fa', '#f472b6', '#fbbf24', '#a78bfa', '#f87171'];
+const idUI = { data: null, mode: null }; // mode: null | 'profile' | 'password'
+
+function initials(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '';
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+function avatarHTML(name, color, cls = '') {
+  const ini = initials(name);
+  return ini
+    ? `<span class="id-avatar ${cls}" style="--c:${ID_COLORS[color % 6] || ID_COLORS[0]}">${esc(ini)}</span>`
+    : `<span class="id-avatar empty ${cls}">${icon('user')}</span>`;
+}
+
+function updateAvatar() {
+  const id = S.snap?.identity;
+  const btn = $('#avatar-btn');
+  if (!btn || !id) return;
+  const html = avatarHTML(id.name, id.color);
+  if (btn.dataset.html !== html) { btn.innerHTML = html; btn.dataset.html = html; }
+  btn.setAttribute('aria-label', `SORKA ID${id.name ? ` — ${id.name}` : ''}`);
+}
+
+function closeIdPopup() {
+  $('#id-pop')?.remove();
+  idUI.mode = null;
+  $('#avatar-btn')?.setAttribute('aria-expanded', 'false');
+}
+
+async function openIdPopup() {
+  if ($('#id-pop')) return closeIdPopup();
+  const pop = document.createElement('div');
+  pop.id = 'id-pop';
+  pop.className = 'id-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', 'SORKA ID');
+  pop.innerHTML = '<div class="empty">Loading…</div>';
+  document.body.appendChild(pop);
+  $('#avatar-btn').setAttribute('aria-expanded', 'true');
+  pop.addEventListener('click', onIdClick);
+  pop.addEventListener('submit', onIdSubmit);
+  await loadId();
+}
+
+async function loadId() {
+  try {
+    idUI.data = await apiGet('api/id');
+  } catch (err) {
+    const pop = $('#id-pop');
+    if (pop) pop.innerHTML = `<div class="empty">${esc(err.message)}</div>`;
+    return;
+  }
+  drawId();
+}
+
+function drawId() {
+  const pop = $('#id-pop');
+  const d = idUI.data;
+  if (!pop || !d) return;
+  const you = d.you || {};
+  const dev = S.snap.settings.deviceName;
+  const sessions = d.sessions || [];
+  const profileForm = idUI.mode === 'profile' ? `
+    <form class="id-form" data-form="profile">
+      <label class="small muted" for="id-name">Your name</label>
+      <input class="input" id="id-name" name="name" maxlength="40" value="${esc(d.name)}" placeholder="e.g. Sorka" autocomplete="name">
+      <div class="small muted">Colour</div>
+      <div class="swatches">${ID_COLORS.map((c, i) => `<button type="button" class="swatch ${i === d.color ? 'on' : ''}" style="--c:${c}" data-color="${i}" aria-label="Colour ${i + 1}"></button>`).join('')}</div>
+      <div class="id-actions"><button type="button" class="btn sm" data-id="cancel">Cancel</button><button class="btn sm primary">Save</button></div>
+    </form>` : '';
+  const pwForm = idUI.mode === 'password' ? `
+    <form class="id-form" data-form="password">
+      ${d.passwordSet && !you.local ? '<input class="input" type="password" name="current" placeholder="Current password" autocomplete="current-password" required>' : ''}
+      <input class="input" type="password" name="new" placeholder="New password (8+ characters)" minlength="8" autocomplete="new-password" required>
+      <input class="input" type="password" name="confirm" placeholder="Repeat new password" minlength="8" autocomplete="new-password" required>
+      <div class="id-err small" hidden></div>
+      <div class="id-actions"><button type="button" class="btn sm" data-id="cancel">Cancel</button><button class="btn sm primary">${d.passwordSet ? 'Change password' : 'Set password'}</button></div>
+    </form>` : '';
+  pop.innerHTML = `
+    <div class="id-head">
+      ${avatarHTML(d.name, d.color, 'big')}
+      <div class="id-who">
+        <div class="id-name">${d.name ? esc(d.name) : '<span class="muted">Add your name</span>'}</div>
+        <div class="muted small">Owner of ${esc(dev)}</div>
+      </div>
+      <button class="icon-btn" data-id="edit" aria-label="Edit profile" title="Edit profile">${icon('edit')}</button>
+    </div>
+    ${profileForm}
+    <div class="id-code">
+      <div><div class="muted small">SORKA ID</div><code>${esc(d.nodeId)}</code></div>
+      <button class="icon-btn" data-id="copy" aria-label="Copy SORKA ID" title="Copy">${icon('copy')}</button>
+    </div>
+    <div class="id-sec">
+      <div class="id-sec-title">${icon('shield')}Sign-in</div>
+      <div class="id-line">
+        <span class="state-tag ${d.passwordSet ? '' : 'off'}"><span class="dot"></span>${d.passwordSet ? 'Password on' : 'No password'}</span>
+        ${idUI.mode === 'password' ? '' : `<button class="btn sm" data-id="password">${d.passwordSet ? 'Change' : 'Set password'}</button>`}
+      </div>
+      <p class="muted small">${d.passwordSet
+        ? 'Phones and other computers must sign in. This computer never needs to.'
+        : 'Anyone on your network can open SORKA when network access is on. Set a password to require sign-in.'}</p>
+      ${pwForm}
+      ${d.passwordSet && you.local && idUI.mode !== 'password' ? '<button class="link small" data-id="remove-pw">Remove password</button>' : ''}
+    </div>
+    <div class="id-sec">
+      <div class="id-sec-title">${icon('monitor')}Signed-in devices</div>
+      ${sessions.length ? sessions.map((s) => `
+        <div class="id-dev">
+          ${icon(/iPhone|Android phone/.test(s.device) ? 'phone' : /iPad|tablet/.test(s.device) ? 'tablet' : 'laptop')}
+          <div class="grow"><div>${esc(s.device)}${s.current ? ' <span class="pill">This device</span>' : ''}</div>
+            <div class="muted small">${esc(s.ip)} · active ${ago(s.lastSeen)}</div></div>
+          <button class="btn sm" data-revoke="${esc(s.id)}">Sign out</button>
+        </div>`).join('')
+        : `<div class="muted small">${d.passwordSet ? 'No other devices are signed in.' : 'Devices appear here once a password is set and they sign in.'}</div>`}
+    </div>
+    <div class="id-foot muted small">
+      ${you.signedIn ? '<button class="btn sm" data-id="logout">Sign out of this device</button>' : you.local ? `${icon('check')}You're on the SORKA NODE computer` : ''}
+    </div>`;
+  pop.querySelector('#id-name')?.focus();
+}
+
+async function onIdClick(e) {
+  const b = e.target.closest('[data-id], [data-revoke], [data-color]');
+  if (!b) return;
+  const d = idUI.data;
+  if (b.dataset.color != null) {
+    $$('.swatch', $('#id-pop')).forEach((s) => s.classList.toggle('on', s === b));
+    return;
+  }
+  if (b.dataset.revoke) {
+    try { await api('api/id/sessions/revoke', { id: b.dataset.revoke }); toast('Device signed out'); } catch (err) { toast(err.message); }
+    return loadId();
+  }
+  switch (b.dataset.id) {
+    case 'edit': idUI.mode = idUI.mode === 'profile' ? null : 'profile'; return drawId();
+    case 'password': idUI.mode = 'password'; drawId(); return $('#id-pop input')?.focus();
+    case 'cancel': idUI.mode = null; return drawId();
+    case 'copy':
+      try { await navigator.clipboard.writeText(d.nodeId); toast('SORKA ID copied'); } catch { toast(d.nodeId); }
+      return;
+    case 'remove-pw':
+      if (!confirm('Remove the password? Every device will be able to open SORKA without signing in.')) return;
+      try { await api('api/id/password', { new: '' }); toast('Password removed'); } catch (err) { toast(err.message); }
+      return loadId();
+    case 'logout':
+      await api('api/id/logout').catch(() => {});
+      location.reload();
+  }
+}
+
+async function onIdSubmit(e) {
+  e.preventDefault();
+  const form = e.target;
+  const f = Object.fromEntries(new FormData(form));
+  const btn = form.querySelector('.primary');
+  btn.disabled = true;
+  try {
+    if (form.dataset.form === 'profile') {
+      const color = Number($('.swatch.on', form)?.dataset.color ?? idUI.data.color);
+      const { identity } = await api('api/id/profile', { name: f.name, color });
+      S.snap.identity = identity;
+      updateAvatar();
+      toast('Profile saved');
+    } else {
+      const err = $('.id-err', form);
+      if (f.new !== f.confirm) {
+        err.textContent = "The two new passwords don't match.";
+        err.hidden = false;
+        btn.disabled = false;
+        return;
+      }
+      const { identity } = await api('api/id/password', { current: f.current || '', new: f.new });
+      S.snap.identity = identity;
+      toast(idUI.data.passwordSet ? 'Password changed — other devices were signed out' : 'Password set — other devices now need to sign in');
+    }
+    idUI.mode = null;
+    await loadId();
+  } catch (err) {
+    const box = $('.id-err', form);
+    if (box) { box.textContent = err.message; box.hidden = false; } else toast(err.message);
+    btn.disabled = false;
+  }
+}
+
+// Sign-in screen for phones/other computers when a password is set.
+async function showLogin() {
+  if ($('#login')) return;
+  let st = {};
+  try { st = await (await fetch('api/id/status', { cache: 'no-store' })).json(); } catch { /* offline */ }
+  const el = document.createElement('div');
+  el.id = 'login';
+  el.className = 'login';
+  el.innerHTML = `
+    <form class="login-card">
+      ${icon('logo', 'login-logo')}
+      ${st.name ? avatarHTML(st.name, st.color || 0, 'big') : ''}
+      <h2>Sign in to ${esc(st.deviceName || 'SORKA NODE')}</h2>
+      <p class="muted">Enter the SORKA ID password${st.name ? ` of ${esc(st.name)}` : ''}.</p>
+      <input class="input" type="password" name="password" placeholder="Password" autocomplete="current-password" required autofocus aria-label="Password">
+      <div class="id-err small" hidden></div>
+      <button class="btn primary">Sign in</button>
+    </form>`;
+  document.body.appendChild(el);
+  $('input', el).focus();
+  $('form', el).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('button', el);
+    const err = $('.id-err', el);
+    btn.disabled = true;
+    try {
+      const res = await fetch('api/id/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Sorka-Request': '1' },
+        body: JSON.stringify({ password: $('input', el).value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Sign-in failed');
+      location.reload();
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.hidden = false;
+      btn.disabled = false;
+      $('input', el).select();
+    }
+  });
+}
+
 // ------------------------------------------------------------ actions ----
 function openModal(title, html) {
   $('#modal-title').textContent = title;
@@ -1333,7 +1581,7 @@ async function speedTest() {
       $('#sp-up').textContent = 'Testing…';
       const payload = new Uint8Array(8 * 1024 * 1024);
       t0 = performance.now();
-      await fetch('api/speedtest', { method: 'POST', body: payload });
+      await fetch('api/speedtest', { method: 'POST', body: payload, headers: { 'X-Sorka-Request': '1' } });
       $('#sp-up').textContent = mbps(payload.byteLength, performance.now() - t0);
     } catch (err) { toast(`Speed test failed: ${err.message}`); }
     btn.disabled = false;
@@ -1434,6 +1682,9 @@ document.addEventListener('click', (e) => {
     }
   }
   if (e.target.closest('[data-close]')) return closeModal();
+  if (e.target.closest('#avatar-btn')) return openIdPopup();
+  // composedPath() still lists the pop-up even if the click redrew its contents
+  if ($('#id-pop') && !e.composedPath().some((n) => n.id === 'id-pop')) closeIdPopup();
   const st = e.target.closest('[data-start]');
   if (st) {
     st.disabled = true;
@@ -1447,6 +1698,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#modal').hidden) closeModal();
+  if (e.key === 'Escape' && $('#id-pop')) closeIdPopup();
   if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && $('#modal').hidden) {
     e.preventDefault();
     if (S.view === 'search') $('#q')?.focus(); else location.hash = '#/search';

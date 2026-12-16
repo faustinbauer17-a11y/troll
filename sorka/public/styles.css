@@ -390,3 +390,48 @@ mark { background: rgba(74, 222, 128, .22); color: inherit; border-radius: 3px; 
 }
 .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-foot { margin-top: auto; padding-top: 10px; }
+
+/* ---------- SORKA ID ---------- */
+.avatar { padding: 0; width: 38px; height: 38px; display: grid; place-items: center; overflow: hidden; }
+.id-avatar { --c: #4ade80; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; color: #0a0a0a; background: var(--c); letter-spacing: .02em; flex: none; }
+.id-avatar.empty { background: none; color: var(--text); }
+.id-avatar.empty svg { width: 20px; height: 20px; }
+.id-avatar.big { width: 52px; height: 52px; font-size: 19px; }
+.id-pop {
+  position: fixed; top: 92px; right: 34px; z-index: 40; width: 380px; max-height: calc(100vh - 110px); overflow: auto;
+  background: var(--card); border: 1px solid var(--border-2); border-radius: 18px; padding: 20px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.45); animation: fade .15s ease;
+}
+.id-head { display: flex; align-items: center; gap: 14px; }
+.id-who { flex: 1; min-width: 0; }
+.id-name { font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 4px; padding: 12px 14px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--border); }
+.id-code code { background: none; border: 0; padding: 0; font-size: 14px; letter-spacing: .04em; }
+.id-sec { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; }
+.id-sec-title { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-bottom: 10px; }
+.id-sec-title svg { width: 17px; height: 17px; color: var(--muted); }
+.id-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.id-sec p { margin: 8px 0 0; line-height: 1.5; }
+.id-form { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.id-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.id-err { color: var(--red); }
+.swatches { display: flex; gap: 8px; }
+.swatch { --c: #4ade80; width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; background: var(--c); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px var(--card); }
+.swatch.on { border-color: var(--text); }
+.id-dev { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.id-dev > svg { width: 20px; height: 20px; color: var(--muted); flex: none; }
+.id-dev .grow { min-width: 0; }
+.id-dev .pill { font-size: 10px; padding: 2px 8px; margin-left: 4px; }
+.id-foot { margin-top: 14px; display: flex; align-items: center; gap: 8px; }
+.id-foot svg { width: 16px; height: 16px; color: var(--green); }
+.id-foot:empty { display: none; }
+.login { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 20px; background: var(--bg); }
+.login-card { width: min(380px, 100%); display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.login-card h2 { margin: 6px 0 0; font-size: 22px; font-weight: 600; }
+.login-card p { margin: 0 0 8px; }
+.login-card .input { text-align: center; font-size: 16px; padding: 12px 14px; }
+.login-card .btn { width: 100%; padding: 12px; }
+.login-logo { width: 54px; height: 54px; margin-bottom: 4px; }
+@media (max-width: 900px) {
+  .id-pop { top: auto; bottom: 0; right: 0; left: 0; width: auto; max-height: 85vh; border-radius: 20px 20px 0 0; }
+}

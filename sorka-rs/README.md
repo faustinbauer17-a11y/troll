@@ -24,6 +24,18 @@ GitHub Actions builds the installer on every change. Open the latest **Build SOR
 - **Files from Sync or Search** open in your normal browser.
 - **The "Windows protected your PC" warning** appears because the app isn't code-signed. Click **More info → Run anyway**.
 
+## SORKA ID
+
+Click the little person icon (top right) to open SORKA ID:
+
+- **Profile:** your name and colour (the icon then shows your initials), and this node's unique ID (`SORKA-XXXX-XXXX-XXXX`).
+- **Password:** once set, phones and other computers must sign in before they can open the dashboard. **This PC never needs to sign in**, so you can't lock yourself out. Only this PC can remove the password; another device needs the current password to change it.
+- **Signed-in devices:** see every signed-in phone or computer and sign any of them out. Setting a new password signs out every other device.
+
+Passwords are stored only as Argon2 hashes. Sign-ins last 30 days. After 5 wrong passwords in a minute, sign-in is blocked for that minute.
+
+Separately, the server refuses any change request that didn't come from the SORKA dashboard itself. That stops other websites from sending commands to SORKA through your browser, password or not.
+
 ## Build
 
 ```bash
