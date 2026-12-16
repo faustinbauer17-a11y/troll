@@ -163,6 +163,19 @@ function drawChart(svg, series, { min, max, minSpan = 4, padTop = 0.18, padBotto
 }
 
 // ------------------------------------------------------------- app state --
+// Inside the SORKA NODE desktop app (window opened with ?app=1), files and
+// links open in the computer's normal browser instead of inside the app.
+const EMBEDDED = new URLSearchParams(location.search).has('app') || navigator.userAgent.includes('Electron');
+function openExternal(url) {
+  const u = new URL(url, location.href);
+  if (EMBEDDED && !navigator.userAgent.includes('Electron')) {
+    u.searchParams.set('sorka_external', '1');
+    location.href = u.href; // the app intercepts this and hands it to the browser
+  } else {
+    window.open(u.href, '_blank', 'noopener');
+  }
+}
+
 const S = {
   snap: null,       // full snapshot (settings, services, storage, ...)
   latest: null,     // latest metrics tick
@@ -780,7 +793,7 @@ const VIEWS = {
           <dl class="kv"><dt>Dashboard address</dt><dd>${esc(location.origin)}</dd>
           <dt>Exposure</dt><dd>${/^(localhost|127\.)/.test(location.hostname) ? 'This machine only' : 'Reachable on your network'}</dd>
           <dt>AI data</dt><dd>Stays on this node (local runtime)</dd></dl>
-          <p class="muted small" style="margin-top:16px">${navigator.userAgent.includes('Electron')
+          <p class="muted small" style="margin-top:16px">${EMBEDDED
             ? 'To reach SORKA from your phone, right-click the SORKA icon in the taskbar tray and turn on <b>Allow other devices on my network</b>.'
             : 'Start the server with <code>HOST=0.0.0.0</code> to reach it from other devices.'} There is no login, so only do that on a network you trust.</p>`,
         appearance: `
@@ -847,7 +860,7 @@ const VIEWS = {
         <div class="card">
           <div class="card-title" style="font-size:16px;margin-bottom:12px">Update History</div>
           <div class="list">
-            ${[['v1.0.0 – Live dashboards: real metrics, local AI, network tools', 'Dec 16, 2026'], ['v0.9.0 – Improved AI runtime', 'Dec 10, 2026'], ['v0.8.0 – Better mobile support', 'Dec 1, 2026']]
+            ${[['v2.0.0 – Rewritten in Rust: a much smaller, lighter app, and Windows network/disk stats', 'Dec 16, 2026'], ['v1.0.0 – Live dashboards: real metrics, local AI, network tools', 'Dec 16, 2026'], ['v0.9.0 – Improved AI runtime', 'Dec 10, 2026'], ['v0.8.0 – Better mobile support', 'Dec 1, 2026']]
               .map(([t, d]) => `<div class="list-row"><span class="dot"></span><span class="grow">${t}</span><span class="when">${d}</span></div>`).join('')}
           </div>
         </div>
@@ -1099,7 +1112,7 @@ Object.assign(VIEWS, {
         const r = e.target.closest('[data-open-path]');
         if (!r) return;
         if (S.demo) return toast('Opening files needs a live SORKA NODE server');
-        window.open(`api/search/file?root=${encodeURIComponent(r.dataset.openRoot)}&path=${encodeURIComponent(r.dataset.openPath)}&inline=1`, '_blank', 'noopener');
+        openExternal(`api/search/file?root=${encodeURIComponent(r.dataset.openRoot)}&path=${encodeURIComponent(r.dataset.openPath)}&inline=1`);
       });
       $('#reindex').addEventListener('click', async () => {
         try { await api('api/search/reindex'); toast('Rebuilding index…'); } catch (err) { toast(err.message); }
@@ -1413,6 +1426,13 @@ setTheme(localStorage.getItem('sorka-theme') || 'dark');
 $('#theme-btn').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'));
 window.addEventListener('hashchange', render);
 document.addEventListener('click', (e) => {
+  if (EMBEDDED && !navigator.userAgent.includes('Electron')) {
+    const link = e.target.closest('a[target="_blank"], a[download]');
+    if (link) {
+      e.preventDefault();
+      return openExternal(link.href);
+    }
+  }
   if (e.target.closest('[data-close]')) return closeModal();
   const st = e.target.closest('[data-start]');
   if (st) {

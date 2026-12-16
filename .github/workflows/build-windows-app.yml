@@ -3,7 +3,7 @@ name: Build SORKA NODE for Windows
 on:
   push:
     branches: [claude/upbeat-brown-lhtfzj, main]
-    paths: ['sorka/**', '.github/workflows/build-windows-app.yml']
+    paths: ['sorka-rs/**', 'sorka/public/**', '.github/workflows/build-windows-app.yml']
   workflow_dispatch:
 
 jobs:
@@ -11,49 +11,76 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        working-directory: sorka
+        working-directory: sorka-rs
     steps:
       - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sorka-rs
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: sorka/package-lock.json
+          cache-dependency-path: sorka-rs/package-lock.json
 
       - run: npm ci
 
-      - name: Build installer and portable exe
-        run: npx electron-builder --win nsis portable --x64 --publish never
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Unit tests (Windows)
+        run: cargo test -p sorka_core
 
-      - name: Smoke test (app starts and serves the dashboard)
+      - name: Build app and installer
+        run: npx tauri build
+        working-directory: sorka-rs/app
+
+      - name: Smoke test — app starts, serves the dashboard, reads Windows metrics
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath "dist\win-unpacked\SORKA NODE.exe" -PassThru
-          $ok = $false
+          $exe = Get-ChildItem target\release -Filter "*.exe" | Where-Object { $_.Name -like "SORKA*" } | Select-Object -First 1
+          Write-Host "App: $($exe.Name) $([math]::Round($exe.Length/1MB,1)) MB"
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          $snap = $null
           foreach ($i in 1..30) {
             Start-Sleep -Seconds 2
             foreach ($port in 8080..8085) {
               try {
-                $r = Invoke-WebRequest "http://127.0.0.1:$port/api/snapshot" -UseBasicParsing -TimeoutSec 3
-                if ($r.StatusCode -eq 200 -and $r.Content -match '"version"') { $ok = $true; Write-Host "Dashboard up on port $port"; break }
+                $r = Invoke-RestMethod "http://127.0.0.1:$port/api/snapshot" -TimeoutSec 3
+                if ($r.version) { $snap = $r; Write-Host "Dashboard up on port $port"; break }
               } catch {}
             }
-            if ($ok) { break }
+            if ($snap) { break }
           }
-          Stop-Process -Name "SORKA NODE" -Force -ErrorAction SilentlyContinue
-          if (-not $ok) { throw "SORKA NODE did not start" }
+          if (-not $snap) { throw "SORKA NODE did not start" }
+          Start-Sleep -Seconds 5
+          $snap = Invoke-RestMethod "http://127.0.0.1:$port/api/snapshot"
+          Write-Host "Platform: $($snap.platform)"
+          Write-Host "CPU: $([math]::Round($snap.latest.cpu.percent,1))% @ $($snap.latest.cpu.ghz) GHz, $($snap.latest.cpu.cores) cores"
+          Write-Host "Network rates: $($snap.latest.net | ConvertTo-Json -Compress)"
+          Write-Host "Disk activity: $($snap.latest.disk | ConvertTo-Json -Compress)"
+          Write-Host "Volumes: $($snap.storage.volumes | ConvertTo-Json -Compress)"
+          Write-Host "Primary interface: $($snap.network.primary | ConvertTo-Json -Compress)"
+          Write-Host "Devices: $($snap.devices.Count)"
+          if ($null -eq $snap.latest.net -or $null -eq $snap.latest.disk) { throw "Windows network/disk metrics missing" }
+          $html = Invoke-WebRequest "http://127.0.0.1:$port/" -UseBasicParsing
+          if ($html.Content -notmatch "SORKA") { throw "UI not served" }
+          $ping = Invoke-RestMethod "http://127.0.0.1:$port/api/tools/ping" -Method Post -Body '{"host":"127.0.0.1"}'
+          Write-Host "Ping ok: $($ping.ok)"
+          $mem = (Get-Process -Id $p.Id).WorkingSet64 / 1MB
+          $web = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum / 1MB
+          Write-Host ("RAM: app {0:N0} MB, WebView2 {1:N0} MB" -f $mem, $web)
+          Stop-Process -Id $p.Id -Force
 
       - uses: actions/upload-artifact@v4
         with:
           name: SORKA-NODE-Setup-Windows
-          path: sorka/dist/SORKA-NODE-Setup-*.exe
+          path: sorka-rs/target/release/bundle/nsis/*.exe
           compression-level: 0
 
       - uses: actions/upload-artifact@v4
         with:
           name: SORKA-NODE-Portable-Windows
-          path: sorka/dist/SORKA-NODE-*-portable.exe
+          path: sorka-rs/target/release/SORKA*.exe
           compression-level: 0

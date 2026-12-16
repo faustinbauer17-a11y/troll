@@ -1,0 +1,13 @@
+{
+  "name": "sorka-node-rs",
+  "private": true,
+  "version": "2.0.0",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "cd app && tauri dev",
+    "build": "cd app && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

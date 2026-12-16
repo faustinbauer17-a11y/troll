@@ -1,0 +1,35 @@
+[package]
+description = "SORKA NODE core: metrics, AI, Sync, Search and the dashboard HTTP API"
+license.workspace = true
+name = "sorka_core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+axum = "0.8.9"
+base64 = "0.23.1"
+bytes = "1.12.2"
+dns-lookup = "4.0.2"
+filetime = "0.2.30"
+futures-util = "0.3.34"
+iana-time-zone = "0.1.65"
+indexmap = { version = "2.15.0", features = ["serde"] }
+mime_guess = "2.0.5"
+netdev = "0.48.1"
+notify = "9.0.0"
+parking_lot = "0.13.0"
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+rust-embed = "8.14.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sysinfo = "0.40.5"
+tokio = { version = "1.54.2", features = ["full"] }
+tokio-stream = { version = "0.1.19", features = ["sync"] }
+tokio-util = { version = "0.7.20", features = ["io"] }
+
+[lib]
+name = "sorka_core"
+
+[[bin]]
+name = "sorka-node-server"
+path = "src/bin/server.rs"
