@@ -1,0 +1,77 @@
+name: Benchmark v1 (Electron) vs v2 (Rust)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/upbeat-brown-lhtfzj]
+    paths: ['.github/workflows/benchmark.yml']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  compare:
+    runs-on: windows-latest
+    steps:
+      - name: Download v1 (Electron) installer
+        uses: actions/download-artifact@v4
+        with:
+          name: SORKA-NODE-Setup-Windows
+          run-id: 49879226845
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: v1
+      - name: Download v2 (Rust) installer
+        uses: actions/download-artifact@v4
+        with:
+          name: SORKA-NODE-Setup-Windows
+          run-id: 49921290917
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: v2
+
+      - name: Install both silently
+        shell: pwsh
+        run: |
+          Get-ChildItem v1, v2 | ForEach-Object { Write-Host ("Installer {0}: {1:N1} MB" -f $_.Name, ($_.Length/1MB)) }
+          Start-Process (Get-ChildItem v1\*.exe)[0].FullName -ArgumentList "/S" -Wait
+          Start-Process (Get-ChildItem v2\*.exe)[0].FullName -ArgumentList "/S" -Wait
+          Start-Sleep -Seconds 5
+          Get-Process "SORKA NODE" -ErrorAction SilentlyContinue | Stop-Process -Force
+          foreach ($d in "$env:LOCALAPPDATA\Programs\SORKA NODE", "$env:LOCALAPPDATA\SORKA NODE") {
+            if (Test-Path $d) { $s = (Get-ChildItem $d -Recurse -File | Measure-Object Length -Sum).Sum / 1MB; Write-Host ("Installed {0}: {1:N1} MB" -f $d, $s) }
+          }
+
+      - name: Measure
+        shell: pwsh
+        run: |
+          $cores = [Environment]::ProcessorCount
+          function Procs { @(Get-Process "SORKA NODE", "msedgewebview2" -ErrorAction SilentlyContinue) }
+          function Measure($label, $exe, $argList) {
+            Procs | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 3
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            if ($argList) { Start-Process $exe -ArgumentList $argList } else { Start-Process $exe }
+            $up = $false
+            while ($sw.Elapsed.TotalSeconds -lt 60 -and -not $up) {
+              try { if ((Invoke-RestMethod "http://127.0.0.1:8080/api/snapshot" -TimeoutSec 2).version) { $up = $true } } catch { Start-Sleep -Milliseconds 100 }
+            }
+            $startMs = $sw.ElapsedMilliseconds
+            Start-Sleep -Seconds 20
+            $p = Procs
+            $cpu0 = ($p | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum
+            Start-Sleep -Seconds 60
+            $p = Procs
+            $cpu1 = ($p | ForEach-Object { $_.TotalProcessorTime.TotalMilliseconds } | Measure-Object -Sum).Sum
+            $priv = ($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+            $cpuPct = ($cpu1 - $cpu0) / (60000 * $cores) * 100
+            Write-Host ("RESULT | {0,-22} | start {1,5} ms | processes {2,2} | RAM {3,6:N0} MB private | CPU {4,5:N2} % (avg over 60 s)" -f $label, $startMs, $p.Count, $priv, $cpuPct)
+            Procs | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+          $v1 = "$env:LOCALAPPDATA\Programs\SORKA NODE\SORKA NODE.exe"
+          $v2 = "$env:LOCALAPPDATA\SORKA NODE\SORKA NODE.exe"
+          foreach ($round in 1..2) {
+            Measure "v1 Electron window" $v1 $null
+            Measure "v2 Rust window" $v2 $null
+            Measure "v1 Electron tray" $v1 "--hidden"
+            Measure "v2 Rust tray" $v2 "--hidden"
+          }
